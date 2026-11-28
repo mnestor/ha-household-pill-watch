@@ -24,6 +24,7 @@ from .const import (
     CONF_MAX_PER_DAY,
     CONF_MED_BRAND,
     CONF_MED_DOSAGE,
+    CONF_MED_PRESCRIBER,
     CONF_MED_STOPPED,
     CONF_MED_FULL_NAME,
     CONF_MED_NAME,
@@ -207,6 +208,7 @@ def medication_record(name: str, user_input: dict[str, Any]) -> dict[str, Any]:
         CONF_MED_BRAND: text(CONF_MED_BRAND),
         CONF_MED_PRESCRIBED_FOR: text(CONF_MED_PRESCRIBED_FOR),
         CONF_MED_DOSAGE: text(CONF_MED_DOSAGE),
+        CONF_MED_PRESCRIBER: text(CONF_MED_PRESCRIBER),
     }
     if text(CONF_MED_STOPPED):  # kept only while the medication is stopped
         record[CONF_MED_STOPPED] = text(CONF_MED_STOPPED)

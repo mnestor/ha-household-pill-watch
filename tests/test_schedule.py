@@ -4,6 +4,7 @@ const.py has no Home Assistant imports, so we load it in isolation (without
 triggering the integration package __init__, which does import HA). That keeps
 these tests fast and dependency-free, needing only pytest.
 """
+
 import importlib.util
 from datetime import date, datetime
 from pathlib import Path
@@ -39,6 +40,7 @@ MON = date(2026, 6, 1)
 
 # --- Weekday schedule (default, backward compatible) -----------------------
 
+
 def test_weekday_due_when_listed():
     wd = WEEKDAYS[MON.weekday()]
     assert is_due({"days": [wd]}, MON) is True
@@ -59,7 +61,11 @@ def test_weekday_full_week_is_daily():
 
 # --- Interval (every N days) -----------------------------------------------
 
-INTERVAL = {"schedule_type": "interval", "interval_days": 2, "anchor_date": "2026-06-01"}
+INTERVAL = {
+    "schedule_type": "interval",
+    "interval_days": 2,
+    "anchor_date": "2026-06-01",
+}
 
 
 def test_interval_due_on_anchor():
@@ -137,11 +143,16 @@ def test_cycle_not_due_before_anchor():
 
 
 def test_cycle_short_2on_1off():
-    c = {"schedule_type": "cycle", "cycle_on": 2, "cycle_off": 1, "anchor_date": "2026-06-01"}
-    assert is_due(c, date(2026, 6, 1)) is True   # offset 0
-    assert is_due(c, date(2026, 6, 2)) is True   # offset 1
+    c = {
+        "schedule_type": "cycle",
+        "cycle_on": 2,
+        "cycle_off": 1,
+        "anchor_date": "2026-06-01",
+    }
+    assert is_due(c, date(2026, 6, 1)) is True  # offset 0
+    assert is_due(c, date(2026, 6, 2)) is True  # offset 1
     assert is_due(c, date(2026, 6, 3)) is False  # offset 2 (off)
-    assert is_due(c, date(2026, 6, 4)) is True   # offset 3 wraps to on
+    assert is_due(c, date(2026, 6, 4)) is True  # offset 3 wraps to on
 
 
 def test_dpw_cycle_21_7():
@@ -170,6 +181,7 @@ def test_dpw_prn_is_zero():
 
 
 # --- Monthly (day-of-month) ------------------------------------------------
+
 
 def test_monthly_due_on_chosen_days():
     m = {"schedule_type": "monthly", "month_days": [1, 15]}
@@ -209,6 +221,7 @@ def test_dpw_monthly():
 
 
 # --- Start date (anchor) applies to any schedule type ----------------------
+
 
 def test_weekday_not_due_before_start_date():
     # A daily/weekly dose with a future start date does not fire until then.
@@ -250,6 +263,7 @@ def test_anchor_blank_or_bad_is_no_constraint():
 
 # --- End date (stop after) applies to any schedule type --------------------
 
+
 def test_weekday_not_due_after_end_date():
     d = {"days": WEEKDAYS, "end_date": "2026-06-05"}
     assert is_due(d, date(2026, 6, 4)) is True  # before the end
@@ -285,6 +299,7 @@ def test_end_date_blank_or_bad_is_no_constraint():
 
 # --- doses_per_week (run-out estimate cadence) -----------------------------
 
+
 def test_dpw_weekdays_is_len_days():
     assert doses_per_week({"days": ["mon", "wed", "fri"]}) == 3.0
 
@@ -294,14 +309,21 @@ def test_dpw_daily_is_seven():
 
 
 def test_dpw_interval_every_two():
-    assert abs(doses_per_week({"schedule_type": "interval", "interval_days": 2}) - 3.5) < 1e-9
+    assert (
+        abs(doses_per_week({"schedule_type": "interval", "interval_days": 2}) - 3.5)
+        < 1e-9
+    )
 
 
 def test_dpw_interval_every_seven():
-    assert abs(doses_per_week({"schedule_type": "interval", "interval_days": 7}) - 1.0) < 1e-9
+    assert (
+        abs(doses_per_week({"schedule_type": "interval", "interval_days": 7}) - 1.0)
+        < 1e-9
+    )
 
 
 # --- Multiple times per dose (normalize_time / expand_dose_times) ----------
+
 
 def test_normalize_time_variants():
     nt = const.normalize_time
@@ -347,9 +369,15 @@ def test_expand_dose_times_strips_seconds():
 
 # --- Medication matching (supply decrement, refill, repairs) ----------------
 
+
 def test_split_medications_separators():
     assert split_medications("Med A & Med B") == ["Med A", "Med B"]
-    assert split_medications("Med A, Med B + Med C / Med D") == ["Med A", "Med B", "Med C", "Med D"]
+    assert split_medications("Med A, Med B + Med C / Med D") == [
+        "Med A",
+        "Med B",
+        "Med C",
+        "Med D",
+    ]
 
 
 def test_split_medications_slash_in_name_is_kept_whole():
@@ -458,6 +486,7 @@ def test_current_medications_gathers_and_enriches():
             "brand": "Advil",
             "strength": "200mg",
             "prescribed_for": "pain",
+            "prescriber": "Dr Patel",
         }
     ]
     meds = current_medications(doses, details)
@@ -466,6 +495,8 @@ def test_current_medications_gathers_and_enriches():
     assert ibu["brand"] == "Advil"
     assert ibu["strength"] == "200mg"
     assert ibu["prescribed_for"] == "pain"
+    assert ibu["prescriber"] == "Dr Patel"
+    assert meds[1]["prescriber"] == ""
     assert meds[1]["brand"] == ""  # Metformin has no detail record
 
 
@@ -489,12 +520,17 @@ def test_medication_summary_line():
     )
     assert medication_summary_line({"name": "Aspirin"}) == "Aspirin"
     assert (
+        medication_summary_line({**med, "prescriber": "Dr Patel"})
+        == "Ibuprofen (Advil) 200mg, for pain, 1 tablet as needed, prescribed by Dr Patel"
+    )
+    assert (
         medication_summary_line({"name": "APAP", "full_name": "Paracetamol"})
         == "Paracetamol"
     )
 
 
 # --- Supply cost breakdown -------------------------------------------------
+
 
 def test_cost_breakdown_empty_when_no_cost():
     assert supply_cost_breakdown(30, 1, 0, 7) == {}
@@ -525,6 +561,7 @@ def test_cost_breakdown_handles_bad_input():
 
 # --- Per-dose consumption override --------------------------------------------
 
+
 def test_dose_consumption_override_wins():
     assert dose_consumption(0.5, 1) == 0.5
     assert dose_consumption(1, 0.5) == 1.0
@@ -542,6 +579,7 @@ def test_dose_consumption_handles_bad_input():
 
 
 # --- Adherence streak (classify_day / streak_stats) ------------------------
+
 
 def test_classify_day():
     cd = const.classify_day

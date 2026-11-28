@@ -3,6 +3,7 @@
 ## 0.10.1
 
 - Opening a form with Add or Edit scrolls it into view and moves focus to its heading.
+- Medications have a "Prescribing doctor" field. It shows in the Medications list and in the `sensor.<name>_medications` summary.
 
 ## 0.10.0
 

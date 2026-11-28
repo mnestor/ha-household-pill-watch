@@ -157,7 +157,10 @@ def test_medication_record(el):
         "brand": "",
         "prescribed_for": "",
         "dosage": "",
+        "prescriber": "",
     }
+    seen = el.medication_record("Thyroid pill", {"prescriber": "  Dr Patel "})
+    assert seen["prescriber"] == "Dr Patel"
 
 
 def test_without_medication_edits_or_drops_each_dose(el):

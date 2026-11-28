@@ -136,6 +136,7 @@ CONF_MED_STRENGTH = "strength"
 CONF_MED_BRAND = "brand"
 CONF_MED_PRESCRIBED_FOR = "prescribed_for"
 CONF_MED_DOSAGE = "dosage"
+CONF_MED_PRESCRIBER = "prescriber"  # the prescribing doctor
 CONF_MED_STOPPED = "stopped"  # date a medication was stopped (details kept)
 
 # Weekday codes, indexed by Python datetime.weekday() (Mon=0 .. Sun=6).
@@ -830,6 +831,8 @@ def medication_summary_line(med):
         parts.append(f"for {med['prescribed_for']}")
     if med.get("dosage"):
         parts.append(med["dosage"])
+    if med.get("prescriber"):
+        parts.append(f"prescribed by {med['prescriber']}")
     return ", ".join(parts)
 
 
@@ -838,7 +841,8 @@ def current_medications(doses, details):
 
     `doses` is the list of dose dicts; `details` is the per-medication detail
     list (each a mapping with `med_name` plus optional fields). Returns a list
-    of dicts (name, full_name, strength, brand, prescribed_for, dosage), one per
+    of dicts (name, full_name, strength, brand, prescribed_for, dosage,
+    prescriber), one per
     medication the patient actually takes, sorted by name.
     """
     by_name = {}
@@ -860,6 +864,7 @@ def current_medications(doses, details):
                 "brand": str(det.get(CONF_MED_BRAND) or "").strip(),
                 "prescribed_for": str(det.get(CONF_MED_PRESCRIBED_FOR) or "").strip(),
                 "dosage": str(det.get(CONF_MED_DOSAGE) or "").strip(),
+                "prescriber": str(det.get(CONF_MED_PRESCRIBER) or "").strip(),
             }
     return [seen[k] for k in sorted(seen)]
 

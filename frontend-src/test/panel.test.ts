@@ -347,6 +347,22 @@ describe("Pill Watch panel: schedule, supplies, medications", () => {
     expect(saved.medication).to.deep.include({ med_name: "Aspirin", strength: "81 mg" });
   });
 
+  it("records the prescribing doctor with a medication and shows it in the list", async () => {
+    let saved: any;
+    const detail = { ...DETAIL, medications: [{ med_name: "Vitamin D", strength: "2000 IU", prescriber: "Dr Patel" }] };
+    const { el } = await one({ [`${API}/medication/save`]: (m: any) => { saved = m; return {}; } },
+      sonaStates(), undefined, detail);
+    await goto(el, "medications");
+    expect(text(el)).to.contain("2000 IU · prescribed by Dr Patel");
+    await click(el, "[data-action='edit']");
+    const form = q(el, ".editor ha-form");
+    expect(form.schema.map((f: any) => f.name)).to.include("prescriber");
+    expect(form.computeLabel({ name: "prescriber" })).to.equal("Prescribing doctor");
+    el.form = { ...el.form, prescriber: "Dr Okafor" };
+    await el.saveMedication();
+    expect(saved.medication).to.deep.include({ med_name: "Vitamin D", prescriber: "Dr Okafor" });
+  });
+
   it("stops a medication that is on the schedule, saying what that changes", async () => {
     let removed: any;
     const { el } = await one({ [`${API}/medication/remove`]: (m: any) => { removed = m; return {}; } });

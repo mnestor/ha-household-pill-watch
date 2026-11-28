@@ -59,6 +59,7 @@ const LABELS: Record<string, string> = {
   brand: "Brand",
   prescribed_for: "Prescribed for",
   dosage: "Dosage instructions",
+  prescriber: "Prescribing doctor",
   delivery: "Reminders",
   critical: "Break through silent mode",
   watch_device: "Apple Watch (optional)",
@@ -1056,7 +1057,7 @@ export class HouseholdPillWatchPanel extends LitElement {
     const d = this.detail;
     const details = new Map((d.medications || []).map((m: any) => [m.med_name, m]));
     const meds = allMedications(d.doses, d.medications);
-    const fields = ["full_name", "strength", "brand", "prescribed_for", "dosage"];
+    const fields = ["full_name", "strength", "brand", "prescribed_for", "dosage", "prescriber"];
     const adding = this.editing?.kind === "medication" && this.editing.key === null;
     const schema = [
       ...(adding ? [{ name: "med_name", required: true, selector: { text: {} } }] : []),
@@ -1067,8 +1068,8 @@ export class HouseholdPillWatchPanel extends LitElement {
     return html`<div class="card">
       ${meds.map(({ name, scheduled }) => {
         const m: any = details.get(name) || {};
-        const line = [m.full_name, m.strength, m.brand, m.prescribed_for && `for ${m.prescribed_for}`, m.dosage]
-          .filter(Boolean).join(" · ");
+        const line = [m.full_name, m.strength, m.brand, m.prescribed_for && `for ${m.prescribed_for}`, m.dosage,
+          m.prescriber && `prescribed by ${m.prescriber}`].filter(Boolean).join(" · ");
         const open = this.editing?.kind === "medication" && this.editing.key === name;
         return html`<div class="item">
           <div class="item-what">
