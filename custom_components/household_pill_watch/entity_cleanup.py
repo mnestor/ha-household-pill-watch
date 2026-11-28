@@ -1,5 +1,5 @@
-"""Remove a dose's or supply's entities from the registry when it goes away,
-so nothing lingers as "unavailable", and carry entities over when a rename
+"""Keep the entity registry in step with what a person or pet has: remove
+entities nothing provides any more, and carry entities over when a rename
 changes their unique ids."""
 
 from __future__ import annotations
@@ -8,103 +8,40 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_platform
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import slugify
 
 from .edit_logic import dose_key
 from .const import (
-    CONF_ASK_UNITS,
-    CONF_DOSES,
-    CONF_PAUSE_SWITCHES,
-    CONF_SCHEDULE_TYPE,
-    CONF_STREAK,
-    CONF_SUPPLY_MED,
     DOMAIN,
-    SCHEDULE_PRN,
-    dose_max_per_day,
-    dose_min_interval_hours,
 )
 
 
-def dose_aux_ids(
-    entry: ConfigEntry, dose: dict[str, Any], include_all: bool = False
-) -> set[tuple[str, str]]:
-    """(domain, unique_id) of a dose's entities other than its switch. With
-    include_all every possible one, so a full prune catches drifted options."""
-    slug, eid = dose_key(dose), entry.entry_id
-    stype = dose.get(CONF_SCHEDULE_TYPE) or ""
-    ids: set[tuple[str, str]] = set()
-    if include_all or stype == SCHEDULE_PRN:
-        ids.add(("button", f"{eid}_logdose_{slug}"))
-        ids.add(("sensor", f"{eid}_lasttaken_{slug}"))
-        ids.add(("sensor", f"{eid}_dosestoday_{slug}"))
-        ids.add(("sensor", f"{eid}_daysmonth_{slug}"))
-        if include_all or dose_min_interval_hours(dose) or dose_max_per_day(dose):
-            ids.add(("binary_sensor", f"{eid}_doseguard_{slug}"))
-    if include_all or stype != SCHEDULE_PRN:
-        ids.add(("button", f"{eid}_skiptoday_{slug}"))
-        if include_all or dose.get(CONF_ASK_UNITS):
-            ids.add(("number", f"{eid}_amount_{slug}"))
-        if include_all or entry.options.get(CONF_PAUSE_SWITCHES):
-            ids.add(("switch", f"{eid}_pause_{slug}"))
-    return ids
+def remove_unprovided_entities(
+    hass: HomeAssistant, entry: ConfigEntry, platforms: list[str]
+) -> None:
+    """Remove this entry's registry entities that nothing provides any more:
+    those of a deleted dose or supply, of an extra that was switched off, or of
+    a feature a newer version no longer has. Called once the platforms have set
+    up, which is after every save, since a save reloads the entry.
 
-
-def _remove(hass: HomeAssistant, targets) -> None:
+    An entity the user disabled stays (it is not provided because they asked).
+    If any platform failed to set up, nothing is removed."""
+    provided: set[str] = set()
+    loaded: set[str] = set()
+    for platform in entity_platform.async_get_platforms(hass, DOMAIN):
+        if platform.config_entry is not None and (
+            platform.config_entry.entry_id == entry.entry_id
+        ):
+            loaded.add(platform.domain)
+            provided |= set(platform.entities)
+    if loaded != {str(p) for p in platforms}:
+        return
     registry = er.async_get(hass)
-    for domain, unique_id in targets:
-        entity_id = registry.async_get_entity_id(domain, DOMAIN, unique_id)
-        if entity_id:
-            registry.async_remove(entity_id)
-
-
-def prune_dose_entities(
-    hass: HomeAssistant, entry: ConfigEntry, dose: dict[str, Any]
-) -> None:
-    """A removed dose, or one whose time/medications changed (new entity ids)."""
-    targets = {("switch", f"{entry.entry_id}_{dose_key(dose)}")}
-    targets |= dose_aux_ids(entry, dose, include_all=True)
-    _remove(hass, targets)
-
-
-def prune_stale_dose_entities(
-    hass: HomeAssistant, entry: ConfigEntry, old: dict[str, Any], new: dict[str, Any]
-) -> None:
-    """An in-place edit: drop auxiliary entities the new dose no longer creates
-    (the switch is kept so its state survives)."""
-    _remove(hass, dose_aux_ids(entry, old) - dose_aux_ids(entry, new))
-
-
-def prune_supply_entities(
-    hass: HomeAssistant, entry: ConfigEntry, supply: dict[str, Any]
-) -> None:
-    slug = slugify(str(supply.get(CONF_SUPPLY_MED, "")).strip())
-    eid = entry.entry_id
-    _remove(
-        hass, [("number", f"{eid}_supply_{slug}"), ("button", f"{eid}_refill_{slug}")]
-    )
-
-
-def prune_feature_entities(
-    hass: HomeAssistant,
-    entry: ConfigEntry,
-    old: dict[str, Any],
-    new: dict[str, Any],
-) -> None:
-    """Remove the entities of an optional feature that was just turned off, so
-    they do not linger as unavailable. Turning pause switches off also resumes
-    every dose (dose switches ignore a paused flag while the option is off);
-    the streak's history store stays, so turning it back on resumes it."""
-    eid = entry.entry_id
-    targets: list[tuple[str, str]] = []
-    if old.get(CONF_STREAK) and not new.get(CONF_STREAK):
-        targets.append(("sensor", f"{eid}_streak"))
-    if old.get(CONF_PAUSE_SWITCHES) and not new.get(CONF_PAUSE_SWITCHES):
-        targets += [
-            ("switch", f"{eid}_pause_{dose_key(dose)}")
-            for dose in old.get(CONF_DOSES) or []
-        ]
-    _remove(hass, targets)
+    for e in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if e.disabled_by is None and e.entity_id not in provided:
+            registry.async_remove(e.entity_id)
 
 
 _DOSE_PREFIXES = (

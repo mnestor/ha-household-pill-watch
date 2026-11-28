@@ -911,6 +911,37 @@ describe("Pill Watch panel: alerts and setup", () => {
   });
 });
 
+describe("Pill Watch panel: redrawing", () => {
+  const counted = (el: any) => {
+    const render = el.render.bind(el);
+    const count = { n: 0 };
+    el.render = () => { count.n += 1; return render(); };
+    return count;
+  };
+
+  it("ignores state changes elsewhere in the house, and follows its own entities", async () => {
+    const { el, hass } = await one();
+    const count = counted(el);
+    el.hass = { ...hass, states: { ...hass.states, "light.kitchen": { state: "on", attributes: {} } } };
+    await el.updateComplete;
+    expect(count.n).to.equal(0); // someone switched a light on: nothing to redraw
+    const taken = { ...hass.states[SWITCH], state: "on" };
+    el.hass = { ...el.hass, states: { ...el.hass.states, [SWITCH]: taken } };
+    await el.updateComplete;
+    expect(count.n).to.equal(1);
+    expect(text(el)).to.contain("Taken");
+  });
+
+  it("keeps redrawing while a form is on screen, so its pickers stay current", async () => {
+    const { el, hass } = await one();
+    await goto(el, "alerts");
+    const count = counted(el);
+    el.hass = { ...hass, states: { ...hass.states, "zone.work": { state: "0", attributes: {} } } };
+    await el.updateComplete;
+    expect(count.n).to.equal(1);
+  });
+});
+
 describe("Pill Watch panel: surviving an update", () => {
   it("loads a second time without throwing, and asks for a refresh", async () => {
     // After an update Home Assistant imports the new script into a tab that

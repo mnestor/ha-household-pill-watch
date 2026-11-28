@@ -301,3 +301,56 @@ async def test_a_dose_timed_from_the_previous_one_is_reminded_too(
         a["action"] for a in nags[0].data["data"]["actions"]
     ]
     assert "12:05 PM" in nags[0].data["message"]
+
+
+def _nags(sent):
+    return [c for c in sent if c.data.get("message") != "clear_notification"]
+
+
+async def test_a_save_or_restart_does_not_remind_again_or_repeat_missed(
+    hass: HomeAssistant, freezer
+) -> None:
+    """Every save in the panel reloads the entry. What has already been sent
+    must be remembered across that, or each edit rings the phone again."""
+    sent = async_mock_service(hass, "notify", "mobile_app_mike_iphone")
+    entry = await _setup(hass, freezer, "live")
+    await _tick(hass, freezer, "2026-11-28 20:00:30-05:00")
+    assert len(_nags(sent)) == 1
+    freezer.move_to("2026-11-28 20:02:00-05:00")
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    await _tick(hass, freezer, "2026-11-28 20:03:30-05:00")
+    assert len(_nags(sent)) == 1, "reloading must not remind again before the interval"
+    recent = hass.states.get("sensor.mike_alerts").attributes["recent"]
+    assert [r["kind"] for r in recent] == ["nag"]  # the history survives too
+    await _tick(hass, freezer, "2026-11-28 20:10:30-05:00")
+    assert len(_nags(sent)) == 2  # the normal repeat still comes
+
+    await _tick(hass, freezer, "2026-11-29 00:00:30-05:00")
+    missed = [c for c in sent if "Missed" in str(c.data.get("title"))]
+    assert len(missed) == 1
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    await _tick(hass, freezer, "2026-11-29 00:00:50-05:00")
+    missed = [c for c in sent if "Missed" in str(c.data.get("title"))]
+    assert len(missed) == 1, "Missed is said once"
+
+
+async def test_snooze_quiets_the_reminder_until_it_ends(
+    hass: HomeAssistant, freezer
+) -> None:
+    sent = async_mock_service(hass, "notify", "mobile_app_mike_iphone")
+    await _setup(hass, freezer, "live")
+    await _tick(hass, freezer, "2026-11-28 20:00:30-05:00")
+    assert len(_nags(sent)) == 1
+    freezer.move_to("2026-11-28 20:01:00-05:00")
+    await hass.services.async_call(
+        DOMAIN, "snooze", {"entity_id": SWITCH, "minutes": 30}, blocking=True
+    )
+    await hass.async_block_till_done()
+    assert sent[-1].data["message"] == "clear_notification"  # it leaves the screen
+    await _tick(hass, freezer, "2026-11-28 20:10:30-05:00")
+    await _tick(hass, freezer, "2026-11-28 20:30:30-05:00")
+    assert len(_nags(sent)) == 1, "quiet while snoozed"
+    await _tick(hass, freezer, "2026-11-28 20:31:30-05:00")
+    assert len(_nags(sent)) == 2, "and back once the snooze ends"

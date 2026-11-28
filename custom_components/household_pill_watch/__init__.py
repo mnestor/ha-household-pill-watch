@@ -21,8 +21,9 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
-from .alerts import DATA_ALERTS, PatientAlerts
+from .alerts import DATA_ALERTS, PatientAlerts, DATA_MEMORY
 from .edit_logic import known_medications
+from .entity_cleanup import remove_unprovided_entities
 from .panel import async_register_panel, async_remove_panel_if_unused
 from .websocket import async_register as websocket_register
 from .clock_runtime import DATA_CLOCKS, async_notify_zone_change
@@ -69,6 +70,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await alerts.async_load()
     hass.data.setdefault(DATA_ALERTS, {})[entry.entry_id] = alerts
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # Whatever is no longer provided (a deleted dose, an extra switched off, a
+    # feature a newer version dropped) leaves the registry here.
+    remove_unprovided_entities(hass, entry, PLATFORMS)
     alerts.start()
     entry.async_on_unload(alerts.stop)
     if "frontend" in hass.config.components and getattr(hass, "http", None):
@@ -163,6 +167,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     await _given_store(hass, entry.entry_id).async_remove()
     await _clock_store(hass, entry.entry_id).async_remove()
     await Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.places").async_remove()
+    hass.data.get(DATA_MEMORY, {}).pop(entry.entry_id, None)
     async_remove_panel_if_unused(hass)
     registry = ir.async_get(hass)
     prefix = f"supply_no_dose_{entry.entry_id}_"

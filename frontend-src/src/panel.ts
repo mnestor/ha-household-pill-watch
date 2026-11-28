@@ -91,6 +91,28 @@ export class HouseholdPillWatchPanel extends LitElement {
     }
   }
 
+  /** Home Assistant hands over a new `hass` on every state change anywhere
+   * in the house. Redraw only when something this panel shows has changed,
+   * unless a form is on screen, whose pickers need the current `hass`. */
+  protected shouldUpdate(changed: Map<string, unknown>): boolean {
+    const before = changed.get("hass") as any;
+    if (changed.size !== 1 || !before || this.formOnScreen()) return true;
+    const now = this.hass;
+    if (before.user !== now.user || before.config !== now.config || before.language !== now.language) return true;
+    return this.shownEntities().some((id) => before.states?.[id] !== now.states?.[id]);
+  }
+
+  /** Every entity whose state the panel reads right now. */
+  private shownEntities(): string[] {
+    const ids: string[] = [];
+    const collect = (value: unknown): void => {
+      if (typeof value === "string") ids.push(value);
+      else if (value && typeof value === "object") Object.values(value).forEach(collect);
+    };
+    collect(this.detail ? this.detail.entities : (this.patients || []).map((p) => p.entities));
+    return ids;
+  }
+
   protected updated(changed: Map<string, unknown>): void {
     // An inline question opens with the safe answer focused.
     if ((changed.has("confirming") && this.confirming) || (changed.has("leaving") && this.leaving)) {
@@ -556,15 +578,16 @@ export class HouseholdPillWatchPanel extends LitElement {
           : nothing}
       </div>
       <div class="content">
-        ${this.error && !this.loadFailed && !this.errorIsInline()
+        ${this.error && !this.loadFailed && !this.formOnScreen()
           ? html`<div class="strip danger" role="alert">${this.error}</div>` : nothing}
         ${this.loadFailed || !this.detail ? this.renderOverview() : this.renderPatient()}
       </div>
     `;
   }
 
-  /** Editors and the settings forms show the error beside their Save button. */
-  private errorIsInline(): boolean {
+  /** A form is on screen: an open editor, or one of the settings tabs. Its
+   * error shows beside its Save button. */
+  private formOnScreen(): boolean {
     return Boolean(this.detail)
       && (this.editing !== null || this.tab === "alerts" || this.tab === "pet" || this.tab === "setup");
   }

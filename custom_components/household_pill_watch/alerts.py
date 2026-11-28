@@ -15,6 +15,7 @@ person is always treated as being in an alert zone (they are always nagged).
 from __future__ import annotations
 
 from collections import deque
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -85,6 +86,7 @@ DATA_ALERTS = f"{DOMAIN}_alerts"
 EVENT_ALERT = f"{DOMAIN}_alert"
 ACTION_TAKEN = "HPW_TAKEN:"
 ACTION_SKIP = "HPW_SKIP:"
+DATA_MEMORY = f"{DOMAIN}_alert_memory"  # entry_id -> what _save() last wrote
 ACTION_HERE = "HPW_HERE:"
 ACTION_PETS_WITH_US = "HPW_PETS_WITH_US:"
 ACTION_PETS_BOARDED = "HPW_PETS_BOARDED:"
@@ -94,6 +96,29 @@ _RECENT = 20
 
 def _parse(value: Any) -> datetime | None:
     return dt_util.parse_datetime(value) if isinstance(value, str) else None
+
+
+def _state_to(state: DoseAlertState) -> dict[str, Any]:
+    return {
+        "day": state.day.isoformat(),
+        "alerted": state.alerted,
+        "active": state.active,
+        "last_nag": state.last_nag.isoformat() if state.last_nag else None,
+        "missed_sent": state.missed_sent,
+    }
+
+
+def _state_from(saved: dict[str, Any]) -> DoseAlertState | None:
+    day = dt_util.parse_date(str(saved.get("day") or ""))
+    if day is None:
+        return None
+    return DoseAlertState(
+        day=day,
+        alerted=bool(saved.get("alerted")),
+        active=bool(saved.get("active")),
+        last_nag=_parse(saved.get("last_nag")),
+        missed_sent=bool(saved.get("missed_sent")),
+    )
 
 
 class PatientAlerts:
@@ -131,6 +156,7 @@ class PatientAlerts:
         self.recent: deque[dict[str, Any]] = deque(maxlen=_RECENT)
         self.sensor: SensorEntity | None = None
         self._states: dict[str, DoseAlertState | None] = {}
+        self._saved_states: dict[str, DoseAlertState | None] = {}
         self._dose_ids: list[str] = []
         self._was_in_zone = True
         self._arrived_at: datetime | None = None
@@ -139,12 +165,36 @@ class PatientAlerts:
     # --- lifecycle --------------------------------------------------------------
 
     async def async_load(self) -> None:
-        """Load saved temporary places (Remind me here) before starting."""
-        data = await self._store.async_load() or {}
-        self.places = list(data.get("places") or [])
+        """Bring back what must outlive a reload or restart: the temporary
+        places (Remind me here), what has already been sent for each dose, and
+        the recent reminders. Without it every save in the panel, which
+        reloads the entry, would remind again at once and repeat "Missed".
 
-    def _save_places(self) -> None:
-        self.hass.async_create_task(self._store.async_save({"places": self.places}))
+        A reload reads it from memory, because the file write of a moment ago
+        may not have landed yet; a restart reads it from the file."""
+        memory = self.hass.data.setdefault(DATA_MEMORY, {})
+        data = memory.get(self.entry.entry_id) or await self._store.async_load() or {}
+        self.places = list(data.get("places") or [])
+        self.recent = deque(data.get("recent") or [], maxlen=_RECENT)
+        self._states = {
+            dose: _state_from(saved)
+            for dose, saved in (data.get("states") or {}).items()
+        }
+        self._saved_states = dict(self._states)
+
+    def _save(self) -> None:
+        data = {
+            "places": self.places,
+            "recent": list(self.recent),
+            "states": {
+                dose: _state_to(state)
+                for dose, state in self._states.items()
+                if state is not None
+            },
+        }
+        self._saved_states = dict(self._states)
+        self.hass.data.setdefault(DATA_MEMORY, {})[self.entry.entry_id] = data
+        self.hass.async_create_task(self._store.async_save(data))
 
     @callback
     def start(self) -> None:
@@ -362,7 +412,7 @@ class PatientAlerts:
         pruned = prune_places(self.places, self._home_since, now)
         if pruned != self.places:
             self.places = pruned
-            self._save_places()
+            self._save()
         presence = Presence(
             in_zone=self.in_zone(),
             arrived_at=self._arrived_at,
@@ -386,11 +436,21 @@ class PatientAlerts:
                 handled=dose_handled(state.state, attrs.get("skipped_today")),
                 paused=bool(attrs.get("paused")),
             )
+            prior = self._states.get(entity_id)
+            snoozed = _parse(attrs.get("snooze_until"))
+            if snoozed is not None and now < snoozed and not dose.handled:
+                # "Remind me later": quiet until then, and off the screen.
+                if prior is not None and prior.active:
+                    self._states[entity_id] = replace(prior, active=False)
+                    self._deliver(Kind.CLEAR, state, presence.in_zone)
+                continue
             kind, self._states[entity_id] = decide(
-                dose, presence, now, self.interval, self._states.get(entity_id)
+                dose, presence, now, self.interval, prior
             )
             if kind is not Kind.NONE:
                 self._deliver(kind, state, presence.in_zone)
+        if self._states != self._saved_states:
+            self._save()
 
     @callback
     def _deliver(self, kind: Kind, dose: State, in_zone: bool) -> None:
@@ -714,7 +774,7 @@ class PatientAlerts:
         return True
 
     def _places_changed(self) -> None:
-        self._save_places()
+        self._save()
         self._on_person_change()
         if self.sensor is not None and self.sensor.hass is not None:
             self.sensor.async_write_ha_state()

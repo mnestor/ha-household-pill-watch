@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.15.0
+
+- Fixed: any save in the panel, or a restart, made a due dose remind again at once and repeated "Missed". What has been sent for each dose, and the recent reminders, are now remembered across reloads and restarts.
+- Entities the integration no longer provides are removed when it starts: those of a deleted dose or supply, of an extra that was switched off, and of features removed in earlier versions (the pill-box plan, the per-medication skip buttons). Entities you disabled yourself are left alone. This replaces the separate cleanup each feature had.
+- Snooze works again: `household_pill_watch.snooze` takes the reminder off the screen and keeps it quiet until the snooze ends. It had done nothing since the blueprints were replaced.
+- A refill is applied directly to the supply and answers with the new count, instead of being broadcast and hoped for; one tapped while the entry is reloading says "Not ready yet" instead of being confirmed and lost.
+- The panel redraws only when one of its own entities changes, not on every state change in the house.
+
 ## 0.14.1
 
 Cleanup only; nothing should behave differently.

@@ -359,32 +359,34 @@ class MedicationSupplyNumber(NumberEntity, RestoreEntity):
 
     @callback
     def _on_refill(self, event: Event) -> None:
-        """Restock when this supply's button is pressed. By default the count is
-        set to the refill amount; in add mode the refill amount is added to
-        what is left (a package refill), capped at the max."""
+        """The Refill button was pressed for this supply."""
         if (
             event.data.get("patient") == self._patient
             and event.data.get("medication") == self._med
         ):
-            # How many came this time, when the caller says; else a full supply.
-            stated = event.data.get("amount")
-            amount = float(stated) if stated is not None else float(self._refill_to)
-            if self._refill_add:
-                self._value = min(self._attr_native_max_value, self._value + amount)
-            else:
-                self._value = amount
-                # A set-to count already includes earlier doses. Remember them
-                # without a refund so reconciliation cannot deduct them again.
-                self._reset_consumption_baseline()
-            # Adding a package leaves earlier consumption/refunds valid; retain
-            # their ledger across both reconciliation and entity restoration.
-            self._last_refill = entity_now(self).date().isoformat()
-            # Using a refill spends one of the prescription's refills.
-            if self._refills_cfg > 0:
-                self._refills_remaining = next_refills_remaining(
-                    self._refills_remaining
-                )
-            self.async_write_ha_state()
+            self.refill(event.data.get("amount"))
+
+    @callback
+    def refill(self, amount: float | None = None) -> float:
+        """Restock, and return the new count. `amount` is how many came this
+        time; without it, a full supply. The count is set to it, or in add mode
+        (a package refill) it is added to what is left, capped at the max."""
+        amount = float(amount) if amount is not None else float(self._refill_to)
+        if self._refill_add:
+            self._value = min(self._attr_native_max_value, self._value + amount)
+        else:
+            self._value = amount
+            # A set-to count already includes earlier doses. Remember them
+            # without a refund so reconciliation cannot deduct them again.
+            self._reset_consumption_baseline()
+        # Adding a package leaves earlier consumption/refunds valid; retain
+        # their ledger across both reconciliation and entity restoration.
+        self._last_refill = entity_now(self).date().isoformat()
+        # Using a refill spends one of the prescription's refills.
+        if self._refills_cfg > 0:
+            self._refills_remaining = next_refills_remaining(self._refills_remaining)
+        self.async_write_ha_state()
+        return self._value
 
     @callback
     def _on_dose_undone(self, event: Event) -> None:

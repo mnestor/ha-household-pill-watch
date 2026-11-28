@@ -111,3 +111,58 @@ async def test_removed_extras_create_nothing(hass: HomeAssistant) -> None:
     ]
     assert ids  # the dose itself is there
     assert not [i for i in ids if "plan" in i or "skipbtn" in i]
+
+
+async def test_entities_the_integration_no_longer_creates_are_removed(
+    hass: HomeAssistant,
+) -> None:
+    """Left behind by a removed feature (or anything else): gone at the next
+    start. Ones the user disabled, and everything still in use, stay."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Pat",
+        data={"patient": "Pat"},
+        options={
+            "doses": [
+                {
+                    "time": "08:00",
+                    "meds": "Keppra",
+                    "schedule_type": "weekdays",
+                    "days": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+                }
+            ],
+            "notify": "x",
+        },
+    )
+    entry.add_to_hass(hass)
+    reg = er.async_get(hass)
+    eid = entry.entry_id
+    plan = reg.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        f"{eid}_plan",
+        config_entry=entry,
+        suggested_object_id="pat_plan",
+    )
+    offset = reg.async_get_or_create(
+        "number", DOMAIN, f"{eid}_planoffset", config_entry=entry
+    )
+    kept_disabled = reg.async_get_or_create(
+        "switch",
+        DOMAIN,
+        f"{eid}_08_00_keppra",
+        config_entry=entry,
+        disabled_by=er.RegistryEntryDisabler.USER,
+    )
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert reg.async_get(plan.entity_id) is None
+    assert reg.async_get(offset.entity_id) is None
+    assert reg.async_get(kept_disabled.entity_id) is not None
+    live = [
+        e for e in er.async_entries_for_config_entry(reg, eid) if e.disabled_by is None
+    ]
+    assert live and all(hass.states.get(e.entity_id) is not None for e in live)
+    assert all(
+        not hass.states.get(e.entity_id).attributes.get("restored") for e in live
+    )

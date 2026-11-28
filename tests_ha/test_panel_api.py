@@ -868,6 +868,7 @@ async def test_a_refill_takes_the_amount_actually_received(
     # The pharmacy gave 45 this time, not the usual 30.
     msg = await call("supply/refill", med="Losartan", amount=45)
     assert msg["success"], msg
+    assert msg["result"] == {"count": 45.0}  # it reports the count it reached
     state = hass.states.get(number)
     assert float(state.state) == 45
     assert state.attributes["last_refill"] == dt_util.now().date().isoformat()

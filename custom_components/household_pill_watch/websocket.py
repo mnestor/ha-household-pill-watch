@@ -14,7 +14,9 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_platform
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import slugify
 from homeassistant.util import dt as dt_util
 
 from .access import can_manage, manageable_entry_ids
@@ -43,14 +45,12 @@ from .const import (
     DEFAULT_NAG_INTERVAL,
     DEFAULT_NAG_MINUTES,
     DOMAIN,
-    EVENT_SUPPLY_REFILL,
     SCHEDULE_RELATIVE,
     split_medications,
 )
 from .edit_logic import (
     dose_errors,
     dose_from_input,
-    dose_key,
     dose_key_exists,
     group_record,
     keep_unsent,
@@ -63,10 +63,6 @@ from .edit_logic import (
     without_medication,
 )
 from .entity_cleanup import (
-    prune_dose_entities,
-    prune_feature_entities,
-    prune_stale_dose_entities,
-    prune_supply_entities,
     rekey_dose_entities,
     rekey_supply_entities,
 )
@@ -210,6 +206,24 @@ def _entities(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
     return roles
 
 
+def _supply_entity(hass: HomeAssistant, entry: ConfigEntry, med: str):
+    """The live supply counter of one medication, or None while it is not loaded."""
+    entity_id = er.async_get(hass).async_get_entity_id(
+        "number", DOMAIN, f"{entry.entry_id}_supply_{slugify(med)}"
+    )
+    for platform in entity_platform.async_get_platforms(hass, DOMAIN):
+        if (
+            platform.domain == "number"
+            and platform.config_entry is not None
+            and (platform.config_entry.entry_id == entry.entry_id)
+        ):
+            # An unloaded platform of an earlier reload can still be listed,
+            # empty: keep looking.
+            if (entity := platform.entities.get(entity_id)) is not None:
+                return entity
+    return None
+
+
 def _invalid(connection, msg, message: str) -> None:
     connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, message)
 
@@ -302,10 +316,6 @@ def ws_dose_save(hass, connection, msg) -> None:
         keep_unsent(dose, raw, old, (CONF_DOSE_UNITS, CONF_ASK_UNITS, CONF_AMOUNTS))
         if dose.get(CONF_SCHEDULE_TYPE) == SCHEDULE_RELATIVE:
             dose[CONF_ASK_UNITS] = False  # a chain's legs share one amount
-        if dose_key(old) != dose_key(dose):
-            prune_dose_entities(hass, entry, old)
-        else:
-            prune_stale_dose_entities(hass, entry, old, dose)
         doses[index] = dose
     _save(hass, entry, {**entry.options, CONF_DOSES: doses})
     connection.send_result(msg["id"], {"doses": doses})
@@ -326,8 +336,7 @@ def ws_dose_remove(hass, connection, msg) -> None:
     if not 0 <= msg["index"] < len(doses):
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "No such dose")
         return
-    removed = doses.pop(msg["index"])
-    prune_dose_entities(hass, entry, removed)
+    doses.pop(msg["index"])
     _save(hass, entry, {**entry.options, CONF_DOSES: doses})
     connection.send_result(msg["id"], {"doses": doses})
 
@@ -391,14 +400,19 @@ def ws_supply_refill(hass, connection, msg) -> None:
             msg["id"], websocket_api.ERR_NOT_FOUND, "No supply is tracked for that"
         )
         return
-    data = {"patient": entry.data.get(CONF_PATIENT), "medication": med}
-    if "amount" in msg:
-        if not 0 < msg["amount"] <= 10000:
-            _invalid(connection, msg, "amount: must be more than 0")
-            return
-        data["amount"] = float(msg["amount"])
-    hass.bus.async_fire(EVENT_SUPPLY_REFILL, data)
-    connection.send_result(msg["id"], {})
+    amount = msg.get("amount")
+    if amount is not None and not 0 < amount <= 10000:
+        _invalid(connection, msg, "amount: must be more than 0")
+        return
+    supply = _supply_entity(hass, entry, med)
+    if supply is None:
+        # Between a save and the reload that follows it. Saying so beats
+        # confirming a refill that nothing received.
+        connection.send_error(
+            msg["id"], websocket_api.ERR_NOT_FOUND, "Not ready yet. Try again."
+        )
+        return
+    connection.send_result(msg["id"], {"count": supply.refill(amount)})
 
 
 @websocket_api.websocket_command(
@@ -412,11 +426,11 @@ def ws_supply_refill(hass, connection, msg) -> None:
 def ws_supply_remove(hass, connection, msg) -> None:
     if (entry := _entry_for(hass, connection, msg)) is None:
         return
-    keep, gone = [], []
-    for s in entry.options.get(CONF_SUPPLIES) or []:
-        (gone if s.get(CONF_SUPPLY_MED) == msg["med"] else keep).append(s)
-    for supply in gone:
-        prune_supply_entities(hass, entry, supply)
+    keep = [
+        s
+        for s in entry.options.get(CONF_SUPPLIES) or []
+        if s.get(CONF_SUPPLY_MED) != msg["med"]
+    ]
     _save(hass, entry, {**entry.options, CONF_SUPPLIES: keep})
     connection.send_result(msg["id"], {"supplies": keep})
 
@@ -472,7 +486,7 @@ def ws_medication_save(hass, connection, msg) -> None:
     setting = msg["medication"].get("as_needed")
     if isinstance(setting, dict):
         try:
-            doses, old, new = set_as_needed(
+            doses, _old, _new = set_as_needed(
                 list(base.get(CONF_DOSES) or []),
                 name,
                 setting,
@@ -481,10 +495,6 @@ def ws_medication_save(hass, connection, msg) -> None:
         except (KeyError, TypeError, ValueError) as err:
             _invalid(connection, msg, f"as_needed: {err}")
             return
-        if old is not None and new is None:
-            prune_dose_entities(hass, entry, old)
-        elif old is not None and new is not None:
-            prune_stale_dose_entities(hass, entry, old, new)
         options[CONF_DOSES] = doses
     _save(hass, entry, options)
     connection.send_result(msg["id"], {"medications": meds})
@@ -507,7 +517,7 @@ def ws_medication_remove(hass, connection, msg) -> None:
         return
     name = msg["name"]
     o = entry.options
-    doses, replaced = without_medication(list(o.get(CONF_DOSES) or []), name)
+    doses, _replaced = without_medication(list(o.get(CONF_DOSES) or []), name)
     # It leaves its groups too; a group left empty goes, from its doses as well.
     groups = []
     for group in o.get(CONF_GROUPS) or []:
@@ -522,16 +532,8 @@ def ws_medication_remove(hass, connection, msg) -> None:
                 kept[CONF_AMOUNTS] = amounts
             groups.append(kept)
         else:
-            doses, emptied = without_medication(doses, group.get(CONF_GROUP_NAME))
-            replaced += emptied
-    for dose in replaced:
-        prune_dose_entities(hass, entry, dose)
-    supplies = []
-    for supply in o.get(CONF_SUPPLIES) or []:
-        if supply.get(CONF_SUPPLY_MED) == name:
-            prune_supply_entities(hass, entry, supply)
-        else:
-            supplies.append(supply)
+            doses, _emptied = without_medication(doses, group.get(CONF_GROUP_NAME))
+    supplies = [s for s in o.get(CONF_SUPPLIES) or [] if s.get(CONF_SUPPLY_MED) != name]
     details = list(o.get(CONF_MEDICATIONS) or [])
     meds = [m for m in details if m.get(CONF_MED_NAME) != name]
     if msg["keep_details"]:
@@ -612,7 +614,6 @@ def ws_setup_save(hass, connection, msg) -> None:
     except vol.Invalid as err:
         _invalid(connection, msg, str(err))
         return
-    prune_feature_entities(hass, entry, old, options)
     _save(hass, entry, options)
     connection.send_result(msg["id"], current_setup(options))
 
