@@ -3,7 +3,7 @@
 A relative dose expands into one switch per daily occurrence: a fixed anchor
 (position 0) and its legs (positions 1..N-1). A leg has no fixed clock time; it
 exposes a ``due_at`` computed from the previous dose's actual give time plus the
-offset, which the reminder blueprint times off. These cover the expansion, the
+offset, which the reminders time off. These cover the expansion, the
 due-time wiring between occurrences, the chain-event refresh, and that each
 occurrence decrements supply on its own (N pills a day from one bottle).
 """

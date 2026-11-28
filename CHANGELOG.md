@@ -4,7 +4,8 @@
 
 - Skipping a dose of several medications (listed on the dose, or through a group) asks which you did take. Tick none to skip the whole dose; tick some and the dose is marked with the rest left out, so their supplies are not counted down. The row then says which were not taken. This replaces the "Skip button for each medication" extra, which is removed.
 - Removed the pill-box plan: its sensor, its day number, the option, its tests, and its sections in the README and the bundled dashboards. The panel never displayed it and it did not understand groups or per-medication amounts.
-- Removed the bundled Lovelace dashboards (`dashboards/`). The panel replaced them; the README now describes the panel instead.
+- Fixed: with "Several a day, timed from the last", only the first dose of the day was reminded. The later ones have no clock time of their own, and the built-in reminders now use their worked-out due time; the panel shows them as due at that time.
+- Removed what the panel and built-in reminders replaced: the bundled Lovelace dashboards (`dashboards/`), the automation blueprints (`blueprints/`), `companion-automations.yaml`, the example script and the old screenshots. The README is rewritten for the project as it is now.
 - Lists are always A to Z, ignoring capitals: the Medications, Groups and Supplies tabs and every medication pick-list. The Schedule is listed by time.
 
 ## 0.13.0

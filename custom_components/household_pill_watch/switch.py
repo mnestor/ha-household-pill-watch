@@ -527,8 +527,8 @@ class MedicationDoseSwitch(SwitchEntity, RestoreEntity):
         """When this relative leg is due: the previous dose in the chain's actual
         give time plus the offset, as an ISO string. None for the anchor (it is a
         normal fixed-time dose) and for a leg whose predecessor is not yet given
-        (the chain has not reached it, so it must not remind). The reminder
-        blueprint times a leg off this instead of a fixed clock time."""
+        (the chain has not reached it, so it must not remind). Reminders time a
+        leg off this instead of a fixed clock time."""
         if not self._relative or self._position == 0 or self._pred_unique_id is None:
             return None
         return relative_due_at(
@@ -702,8 +702,8 @@ class MedicationDoseSwitch(SwitchEntity, RestoreEntity):
             await self._save_given()
         # A relative leg's `due_at` depends on the dose before it in the chain, so
         # refresh this entity's state whenever a chain-mate is given, un-done,
-        # skipped, or reset. That re-publishes due_at (which the reminder
-        # blueprint reads) the moment the previous dose is taken, arming this
+        # skipped, or reset. That re-publishes due_at (which the reminders
+        # read) the moment the previous dose is taken, arming this
         # leg's reminder, and clears it again if that dose is undone.
         if self._relative and self._position > 0:
             for event_type in (
@@ -815,7 +815,7 @@ class MedicationDoseSwitch(SwitchEntity, RestoreEntity):
         """Skip this dose for the day: not taken, supply untouched, reminders off.
 
         A third state distinct from given and not-given. The switch stays off but
-        carries ``skipped_today``, which the status sensors and reminder blueprint
+        carries ``skipped_today``, which the status sensors and reminders
         treat as handled. If the dose had already been marked given, the give is
         undone first (firing the undone event, which restores its supply) so a
         skip never leaves a phantom decrement behind. Cleared at the daily reset,
@@ -962,7 +962,7 @@ class MedicationDosePauseSwitch(SwitchEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         # A pause-control marker and the dose's patient/time, for the dashboards
         # to find and sort these toggles. Deliberately NO "medications" key: the
-        # status sensors and reminder blueprint identify dose switches by that
+        # status sensors and reminders identify dose switches by that
         # attribute, and a pause switch must never be mistaken for a dose.
         return {
             "pause_control": True,

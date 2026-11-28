@@ -47,6 +47,7 @@ from .const import (
     CONF_CRITICAL,
     CONF_DELIVERY,
     CONF_NAG_INTERVAL,
+    CONF_NAG_MINUTES,
     CONF_NOTIFY,
     CONF_PATIENT,
     CONF_PATIENT_TYPE,
@@ -60,6 +61,7 @@ from .const import (
     DEFAULT_CRITICAL,
     DEFAULT_DELIVERY,
     DEFAULT_NAG_INTERVAL,
+    DEFAULT_NAG_MINUTES,
     DEFAULT_PATIENT_TYPE,
     DELIVERY_LIVE,
     DELIVERY_OFF,
@@ -103,6 +105,7 @@ class PatientAlerts:
         self.zones: list[str] = list(opts.get(CONF_ALERT_ZONES) or DEFAULT_ALERT_ZONES)
         self.critical: bool = bool(opts.get(CONF_CRITICAL, DEFAULT_CRITICAL))
         self.interval: int = int(opts.get(CONF_NAG_INTERVAL, DEFAULT_NAG_INTERVAL))
+        self.window: int = int(opts.get(CONF_NAG_MINUTES, DEFAULT_NAG_MINUTES))
         self.notify: str = str(opts.get(CONF_NOTIFY) or "").removeprefix("notify.")
         self.person: str | None = opts.get(CONF_PERSON)
         self.phone: str | None = opts.get(CONF_PHONE_DEVICE)
@@ -376,10 +379,16 @@ class PatientAlerts:
             if state is None or state.attributes.get("medications") is None:
                 continue
             attrs = state.attributes
+            # A dose timed from the previous one ("several a day") has no clock
+            # time of its own: it is due at due_at, once the one before is taken.
+            due = _parse(attrs.get("scheduled_at")) or _parse(attrs.get("due_at"))
+            deadline = _parse(attrs.get("deadline_at"))
+            if deadline is None and due is not None:
+                deadline = due + timedelta(minutes=self.window)
             dose = DoseAlertInput(
                 key=entity_id,
-                scheduled_at=_parse(attrs.get("scheduled_at")),
-                deadline_at=_parse(attrs.get("deadline_at")),
+                scheduled_at=due,
+                deadline_at=deadline,
                 handled=state.state == "on" or bool(attrs.get("skipped_today")),
                 paused=bool(attrs.get("paused")),
             )
@@ -529,7 +538,7 @@ class PatientAlerts:
         # Anyone alerted for somebody else (a pet's caretakers, a notify group)
         # needs to see whose dose it is; a linked person alerts only themselves.
         who = meds if self.person else f"{self.patient}: {meds}"
-        when = _parse(attrs.get("scheduled_at"))
+        when = _parse(attrs.get("scheduled_at")) or _parse(attrs.get("due_at"))
         fmt = "%H:%M" if attrs.get("time_format") == "24h" else "%-I:%M %p"
         clock = when.strftime(fmt) if when else str(attrs.get("dose_time", ""))
         link = f"/{PANEL_URL}?entry={self.entry.entry_id}"

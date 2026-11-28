@@ -411,8 +411,8 @@ export class HouseholdPillWatchPanel extends LitElement {
       .filter((s: any) => s && s.attributes.medications !== undefined)
       .filter((s: any) => s.attributes.scheduled_today && s.attributes.schedule_type !== "prn")
       .sort((a: any, b: any) =>
-        String(a.attributes.scheduled_at || a.attributes.dose_time).localeCompare(
-          String(b.attributes.scheduled_at || b.attributes.dose_time),
+        String(a.attributes.scheduled_at || a.attributes.due_at || a.attributes.dose_time).localeCompare(
+          String(b.attributes.scheduled_at || b.attributes.due_at || b.attributes.dose_time),
         ),
       );
   }
@@ -929,9 +929,8 @@ export class HouseholdPillWatchPanel extends LitElement {
     const e = this.detail.entities || {};
     const status = doseStatus(s, now);
     const asNeeded = s.attributes.schedule_type === "prn";
-    const time = asNeeded ? "" : s.attributes.scheduled_at
-      ? wallTime(s.attributes.scheduled_at, s.attributes.time_format)
-      : s.attributes.dose_time;
+    const at = s.attributes.scheduled_at || s.attributes.due_at;
+    const time = asNeeded ? "" : at ? wallTime(at, s.attributes.time_format) : s.attributes.dose_time;
     const meds = s.attributes.medications;
     const what = time ? `${meds} (${time})` : meds;
     const word = this.word();

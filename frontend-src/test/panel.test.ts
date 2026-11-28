@@ -112,6 +112,18 @@ describe("Pill Watch panel: today", () => {
     expect(services.at(-1)).to.deep.equal(["switch", "turn_on", { entity_id: SWITCH }]);
   });
 
+  it("shows a dose timed from the previous one as due at its worked-out time", async () => {
+    const states = sonaStates();
+    const attrs = states[SWITCH].attributes;
+    delete attrs.scheduled_at;
+    Object.assign(attrs, { due_at: "2026-11-28T12:05:00-05:00", schedule_type: "relative" });
+    const { el } = await one({}, states);
+    const row = q(el, ".item").textContent.replace(/\s+/g, " ");
+    expect(row).to.contain("12:05 PM");
+    expect(row).to.contain("Due now");
+    expect(act(el, "taken").classList.contains("primary")).to.equal(true);
+  });
+
   it("names the medication in the confirmation toast", async () => {
     const toasts: string[] = [];
     const { el } = await one();

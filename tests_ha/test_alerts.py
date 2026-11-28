@@ -232,3 +232,72 @@ async def test_notification_opens_that_person_in_the_panel(
     link = f"/household-pill-watch?entry={entry.entry_id}"
     assert sent[0].data["data"]["url"] == link
     assert sent[0].data["data"]["clickAction"] == link
+
+
+async def test_a_dose_timed_from_the_previous_one_is_reminded_too(
+    hass: HomeAssistant, freezer
+) -> None:
+    """ "Several a day, timed from the last": the later doses have no clock time
+    of their own, only a due time worked out from when the one before was taken."""
+    sent = async_mock_service(hass, "notify", "mobile_app_mike_iphone")
+    await hass.config.async_set_time_zone("America/New_York")
+    freezer.move_to("2026-11-28 07:59:00-05:00")
+    hass.states.async_set(
+        "zone.home",
+        "0",
+        {"latitude": 39.13, "longitude": -77.20, "friendly_name": "Home"},
+    )
+    phone = add_phone(hass, "Mike iPhone", "mike_iphone")
+    add_person(hass, "mike", ["device_tracker.mike_iphone"])
+    _person(hass, ["zone.home"])
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Mike",
+        data={"patient": "Mike"},
+        options={
+            "doses": [
+                {
+                    "time": "08:00",
+                    "meds": "Antibiotic",
+                    "schedule_type": "relative",
+                    "relative_count": 2,
+                    "relative_offset_hours": 4,
+                    "days": WEEK,
+                }
+            ],
+            "notify": "mobile_app_mike_iphone",
+            "nag_interval": 10,
+            "nag_minutes": 240,
+            CONF_PERSON: "person.mike",
+            CONF_PHONE_DEVICE: phone,
+            CONF_ALERT_ZONES: ["zone.home"],
+            CONF_DELIVERY: "live",
+        },
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    doses = [
+        s
+        for s in hass.states.async_all("switch")
+        if s.attributes.get("medications") == "Antibiotic"
+    ]
+    first = next(s.entity_id for s in doses if s.attributes.get("scheduled_at"))
+    second = next(s.entity_id for s in doses if s.entity_id != first)
+    await _tick(hass, freezer, "2026-11-28 08:00:30-05:00")
+    assert len(sent) == 1  # the first dose, at its clock time
+    freezer.move_to("2026-11-28 08:05:00-05:00")
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": first}, blocking=True
+    )
+    await hass.async_block_till_done()
+    sent.clear()
+    await _tick(hass, freezer, "2026-11-28 12:00:30-05:00")
+    assert [c for c in sent if c.data.get("message") != "clear_notification"] == []
+    await _tick(hass, freezer, "2026-11-28 12:05:30-05:00")
+    nags = [c for c in sent if c.data.get("message") != "clear_notification"]
+    assert len(nags) == 1, "the second dose is due four hours after the first"
+    assert f"HPW_TAKEN:{second}" in [
+        a["action"] for a in nags[0].data["data"]["actions"]
+    ]
+    assert "12:05 PM" in nags[0].data["message"]

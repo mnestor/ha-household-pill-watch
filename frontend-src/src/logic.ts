@@ -27,7 +27,9 @@ export function doseStatus(state: { state: string; attributes: any }, now: numbe
   if (state.state === "on") return { key: "given", label: "Given" };
   if (a.skipped_today) return { key: "skipped", label: "Skipped" };
   if (a.missed) return { key: "missed", label: "Missed" };
-  if (a.scheduled_at && Date.parse(a.scheduled_at) <= now) return { key: "due", label: "Due now" };
+  // A dose timed from the previous one has no scheduled_at, only a due_at.
+  const at = a.scheduled_at || a.due_at;
+  if (at && Date.parse(at) <= now) return { key: "due", label: "Due now" };
   return { key: "upcoming", label: "Upcoming" };
 }
 
