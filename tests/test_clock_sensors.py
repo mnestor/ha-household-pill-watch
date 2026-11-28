@@ -1,7 +1,7 @@
 """Per-patient Local time and Time zone sensors (fork).
 
 Created only for a patient whose doses follow a phone. Local time is a drop-in
-for the old command-line `sensor.mike_time` ("HH:MM:00", weekday as %w) for
+for the old command-line `sensor.mike_time` ("HH:MM", weekday as %w) for
 other automations; Time zone shows which zone the doses are on.
 """
 
@@ -47,7 +47,7 @@ def test_clock_sensors_only_for_phone_linked_patients(modules):
 def test_local_time_matches_old_time_sensor_format(modules):
     # Double's clock: 2026-06-01 14:00 UTC = Monday 08:00 in Denver (MDT).
     sensor, _ = make(modules, modules.cs.PatientLocalTimeSensor)
-    assert sensor.native_value == "08:00:00"
+    assert sensor.native_value == "08:00"
     attrs = sensor.extra_state_attributes
     assert attrs["weekday"] == "1"  # %w, like the old sensor.mike_day
     assert attrs["date"] == "2026-06-01"
@@ -58,7 +58,7 @@ def test_local_time_matches_old_time_sensor_format(modules):
 def test_local_time_follows_zone_change(modules):
     sensor, clock = make(modules, modules.cs.PatientLocalTimeSensor)
     clock.update("America/New_York")
-    assert sensor.native_value == "10:00:00"
+    assert sensor.native_value == "10:00"
 
 
 def test_local_time_ids_and_device(modules):

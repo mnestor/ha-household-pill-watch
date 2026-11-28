@@ -1,7 +1,7 @@
 """Per-patient Local time and Time zone sensors (fork feature).
 
 Only for a patient whose doses follow a phone (see patient_clock.py). Local time
-reads like the old command-line time sensor ("HH:MM:00", weekday as %w), so
+reads like the old command-line time sensor ("HH:MM", weekday as %w), so
 other automations can use the patient's own clock; Time zone shows which zone
 the doses are currently on.
 """
@@ -73,7 +73,7 @@ class PatientLocalTimeSensor(_PatientClockSensor):
 
     @property
     def native_value(self) -> str:
-        return entity_now(self).strftime("%H:%M:00")
+        return entity_now(self).strftime("%H:%M")
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
