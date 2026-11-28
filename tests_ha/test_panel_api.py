@@ -84,6 +84,10 @@ async def test_patient_detail_and_refusal(hass: HomeAssistant, hass_ws_client) -
     assert detail["patient"] == "Whiskers"
     for key in ("doses", "supplies", "medications", "reminder", "settings"):
         assert key in detail
+    # Entity ids by role, so the panel can show live state for this patient.
+    assert detail["entities"]["alerts"] == "sensor.whiskers_alerts"
+    assert detail["entities"]["whereabouts"] == "select.whiskers_whereabouts"
+    assert detail["entities"]["dose_switches"] == []
     msg = await sonia.call("patient", entry_id=entries["Mike"].entry_id)
     assert not msg["success"]
     assert msg["error"]["code"] == "unauthorized"

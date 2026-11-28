@@ -15,6 +15,7 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from .access import can_manage, manageable_entry_ids
@@ -123,6 +124,51 @@ def _summary(entry: ConfigEntry) -> dict[str, Any]:
     }
 
 
+# Entity roles by unique_id suffix (unique ids are "<entry_id>_<suffix>").
+_ROLES = {
+    "alerts": ("sensor", "_alerts"),
+    "local_time": ("sensor", "_local_time"),
+    "time_zone": ("sensor", "_time_zone"),
+    "skip_next": ("switch", "_skip_next"),
+    "alert_to": ("select", "_alert_to"),
+    "phone": ("select", "_phone"),
+    "whereabouts": ("select", "_whereabouts"),
+    "remind_me_here": ("button", "_remind_me_here"),
+    "needs_attention": ("binary_sensor", "_needs_attention"),
+}
+
+
+def _entities(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
+    """This patient's entity ids by role, plus dose switches, skip and refill
+    buttons and supply numbers, so the panel can show live state."""
+    roles: dict[str, Any] = {role: None for role in _ROLES}
+    dose_switches, skip_buttons, refill_buttons, supplies = [], {}, {}, {}
+    eid = entry.entry_id
+    for e in er.async_entries_for_config_entry(er.async_get(hass), eid):
+        uid = str(e.unique_id)
+        for role, (domain, suffix) in _ROLES.items():
+            if e.domain == domain and uid == f"{eid}{suffix}":
+                roles[role] = e.entity_id
+        rest = uid.removeprefix(f"{eid}_")
+        if e.domain == "switch" and not rest.startswith(("pause_", "skip_next")):
+            dose_switches.append(e.entity_id)
+        elif e.domain == "button" and rest.startswith("skiptoday_"):
+            skip_buttons[rest.removeprefix("skiptoday_")] = e.entity_id
+        elif e.domain == "button" and rest.startswith("refill_"):
+            refill_buttons[rest.removeprefix("refill_")] = e.entity_id
+        elif e.domain == "number" and rest.startswith("supply_"):
+            supplies[rest.removeprefix("supply_")] = e.entity_id
+    roles.update(
+        {
+            "dose_switches": sorted(dose_switches),
+            "skip_buttons": skip_buttons,
+            "refill_buttons": refill_buttons,
+            "supplies": supplies,
+        }
+    )
+    return roles
+
+
 def _invalid(connection, msg, message: str) -> None:
     connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, message)
 
@@ -138,7 +184,7 @@ def ws_patients(hass, connection, msg) -> None:
     connection.send_result(
         msg["id"],
         [
-            _summary(e)
+            {**_summary(e), "entities": _entities(hass, e)}
             for e in hass.config_entries.async_entries(DOMAIN)
             if e.entry_id in ids
         ],
@@ -167,6 +213,7 @@ def ws_patient(hass, connection, msg) -> None:
                 CONF_NAG_INTERVAL: o.get(CONF_NAG_INTERVAL, DEFAULT_NAG_INTERVAL),
             },
             "settings": current_settings(dict(o)),
+            "entities": _entities(hass, entry),
         },
     )
 

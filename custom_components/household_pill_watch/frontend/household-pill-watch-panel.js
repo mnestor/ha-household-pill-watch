@@ -1,311 +1,168 @@
-// Household Pill Watch: sidebar panel.
-//
-// Plain web component, no build step. Reads the integration's entities from the
-// `hass` object Home Assistant gives every panel and calls the integration's
-// services. All time logic lives in Python: dose switches expose scheduled_at
-// (an ISO moment with the patient's own UTC offset), deadline_at and missed,
-// so a dose's wall time is read straight from scheduled_at and stays right
-// while the patient travels.
-
-const DOMAIN = "household_pill_watch";
-
-const esc = (value) =>
-  String(value ?? "").replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  })[c]);
-
-// "2026-11-28T20:00:00-05:00" -> "20:00" or "8:00 PM", in the patient's zone.
-function wallTime(iso, format) {
-  const m = /T(\d{2}):(\d{2})/.exec(iso || "");
-  if (!m) return "";
-  const h = Number(m[1]);
-  if (format === "24h") return `${m[1]}:${m[2]}`;
-  return `${((h + 11) % 12) + 1}:${m[2]} ${h < 12 ? "AM" : "PM"}`;
-}
-
-function doseStatus(state, now) {
-  const a = state.attributes;
-  if (a.paused) return ["paused", "Paused"];
-  if (state.state === "on") return ["given", "Given"];
-  if (a.skipped_today) return ["skipped", "Skipped"];
-  if (a.missed) return ["missed", "Missed"];
-  if (a.scheduled_at && Date.parse(a.scheduled_at) <= now) return ["due", "Due now"];
-  return ["upcoming", "Upcoming"];
-}
-
-class HouseholdPillWatchPanel extends HTMLElement {
-  set hass(hass) {
-    const first = !this._hass;
-    this._hass = hass;
-    if (first && hass.user?.is_admin) this._loadSettings();
-    if (!this._editing) this._render();
-  }
-
-  async _loadSettings() {
-    try {
-      const list = await this._hass.callWS({ type: `${DOMAIN}/settings/get` });
-      this._settings = Object.fromEntries(list.map((p) => [p.patient, p]));
-    } catch (err) {
-      this._settings = {};
+/*! household_pill_watch frontend 0.8.0 */
+var qt=Object.defineProperty;var Ft=Object.getOwnPropertyDescriptor;var f=(r,t,e,s)=>{for(var i=s>1?void 0:s?Ft(t,e):t,n=r.length-1,o;n>=0;n--)(o=r[n])&&(i=(s?o(t,e,i):o(i))||i);return s&&i&&qt(t,e,i),i};var F=globalThis,L=F.ShadowRoot&&(F.ShadyCSS===void 0||F.ShadyCSS.nativeShadow)&&"adoptedStyleSheets"in Document.prototype&&"replace"in CSSStyleSheet.prototype,Y=Symbol(),lt=new WeakMap,D=class{constructor(t,e,s){if(this._$cssResult$=!0,s!==Y)throw Error("CSSResult is not constructable. Use `unsafeCSS` or `css` instead.");this.cssText=t,this.t=e}get styleSheet(){let t=this.o,e=this.t;if(L&&t===void 0){let s=e!==void 0&&e.length===1;s&&(t=lt.get(e)),t===void 0&&((this.o=t=new CSSStyleSheet).replaceSync(this.cssText),s&&lt.set(e,t))}return t}toString(){return this.cssText}},ct=r=>new D(typeof r=="string"?r:r+"",void 0,Y),G=(r,...t)=>{let e=r.length===1?r[0]:t.reduce((s,i,n)=>s+(o=>{if(o._$cssResult$===!0)return o.cssText;if(typeof o=="number")return o;throw Error("Value passed to 'css' function must be a 'css' function result: "+o+". Use 'unsafeCSS' to pass non-literal values, but take care to ensure page security.")})(i)+r[n+1],r[0]);return new D(e,r,Y)},ht=(r,t)=>{if(L)r.adoptedStyleSheets=t.map(e=>e instanceof CSSStyleSheet?e:e.styleSheet);else for(let e of t){let s=document.createElement("style"),i=F.litNonce;i!==void 0&&s.setAttribute("nonce",i),s.textContent=e.cssText,r.appendChild(s)}},J=L?r=>r:r=>r instanceof CSSStyleSheet?(t=>{let e="";for(let s of t.cssRules)e+=s.cssText;return ct(e)})(r):r;var{is:Lt,defineProperty:jt,getOwnPropertyDescriptor:Bt,getOwnPropertyNames:Ht,getOwnPropertySymbols:It,getPrototypeOf:Vt}=Object,j=globalThis,pt=j.trustedTypes,Kt=pt?pt.emptyScript:"",Wt=j.reactiveElementPolyfillSupport,M=(r,t)=>r,N={toAttribute(r,t){switch(t){case Boolean:r=r?Kt:null;break;case Object:case Array:r=r==null?r:JSON.stringify(r)}return r},fromAttribute(r,t){let e=r;switch(t){case Boolean:e=r!==null;break;case Number:e=r===null?null:Number(r);break;case Object:case Array:try{e=JSON.parse(r)}catch{e=null}}return e}},B=(r,t)=>!Lt(r,t),ut={attribute:!0,type:String,converter:N,reflect:!1,useDefault:!1,hasChanged:B};Symbol.metadata??=Symbol("metadata"),j.litPropertyMetadata??=new WeakMap;var $=class extends HTMLElement{static addInitializer(t){this._$Ei(),(this.l??=[]).push(t)}static get observedAttributes(){return this.finalize(),this._$Eh&&[...this._$Eh.keys()]}static createProperty(t,e=ut){if(e.state&&(e.attribute=!1),this._$Ei(),this.prototype.hasOwnProperty(t)&&((e=Object.create(e)).wrapped=!0),this.elementProperties.set(t,e),!e.noAccessor){let s=Symbol(),i=this.getPropertyDescriptor(t,s,e);i!==void 0&&jt(this.prototype,t,i)}}static getPropertyDescriptor(t,e,s){let{get:i,set:n}=Bt(this.prototype,t)??{get(){return this[e]},set(o){this[e]=o}};return{get:i,set(o){let c=i?.call(this);n?.call(this,o),this.requestUpdate(t,c,s)},configurable:!0,enumerable:!0}}static getPropertyOptions(t){return this.elementProperties.get(t)??ut}static _$Ei(){if(this.hasOwnProperty(M("elementProperties")))return;let t=Vt(this);t.finalize(),t.l!==void 0&&(this.l=[...t.l]),this.elementProperties=new Map(t.elementProperties)}static finalize(){if(this.hasOwnProperty(M("finalized")))return;if(this.finalized=!0,this._$Ei(),this.hasOwnProperty(M("properties"))){let e=this.properties,s=[...Ht(e),...It(e)];for(let i of s)this.createProperty(i,e[i])}let t=this[Symbol.metadata];if(t!==null){let e=litPropertyMetadata.get(t);if(e!==void 0)for(let[s,i]of e)this.elementProperties.set(s,i)}this._$Eh=new Map;for(let[e,s]of this.elementProperties){let i=this._$Eu(e,s);i!==void 0&&this._$Eh.set(i,e)}this.elementStyles=this.finalizeStyles(this.styles)}static finalizeStyles(t){let e=[];if(Array.isArray(t)){let s=new Set(t.flat(1/0).reverse());for(let i of s)e.unshift(J(i))}else t!==void 0&&e.push(J(t));return e}static _$Eu(t,e){let s=e.attribute;return s===!1?void 0:typeof s=="string"?s:typeof t=="string"?t.toLowerCase():void 0}constructor(){super(),this._$Ep=void 0,this.isUpdatePending=!1,this.hasUpdated=!1,this._$Em=null,this._$Ev()}_$Ev(){this._$ES=new Promise(t=>this.enableUpdating=t),this._$AL=new Map,this._$E_(),this.requestUpdate(),this.constructor.l?.forEach(t=>t(this))}addController(t){(this._$EO??=new Set).add(t),this.renderRoot!==void 0&&this.isConnected&&t.hostConnected?.()}removeController(t){this._$EO?.delete(t)}_$E_(){let t=new Map,e=this.constructor.elementProperties;for(let s of e.keys())this.hasOwnProperty(s)&&(t.set(s,this[s]),delete this[s]);t.size>0&&(this._$Ep=t)}createRenderRoot(){let t=this.shadowRoot??this.attachShadow(this.constructor.shadowRootOptions);return ht(t,this.constructor.elementStyles),t}connectedCallback(){this.renderRoot??=this.createRenderRoot(),this.enableUpdating(!0),this._$EO?.forEach(t=>t.hostConnected?.())}enableUpdating(t){}disconnectedCallback(){this._$EO?.forEach(t=>t.hostDisconnected?.())}attributeChangedCallback(t,e,s){this._$AK(t,s)}_$ET(t,e){let s=this.constructor.elementProperties.get(t),i=this.constructor._$Eu(t,s);if(i!==void 0&&s.reflect===!0){let n=(s.converter?.toAttribute!==void 0?s.converter:N).toAttribute(e,s.type);this._$Em=t,n==null?this.removeAttribute(i):this.setAttribute(i,n),this._$Em=null}}_$AK(t,e){let s=this.constructor,i=s._$Eh.get(t);if(i!==void 0&&this._$Em!==i){let n=s.getPropertyOptions(i),o=typeof n.converter=="function"?{fromAttribute:n.converter}:n.converter?.fromAttribute!==void 0?n.converter:N;this._$Em=i;let c=o.fromAttribute(e,n.type);this[i]=c??this._$Ej?.get(i)??c,this._$Em=null}}requestUpdate(t,e,s,i=!1,n){if(t!==void 0){let o=this.constructor;if(i===!1&&(n=this[t]),s??=o.getPropertyOptions(t),!((s.hasChanged??B)(n,e)||s.useDefault&&s.reflect&&n===this._$Ej?.get(t)&&!this.hasAttribute(o._$Eu(t,s))))return;this.C(t,e,s)}this.isUpdatePending===!1&&(this._$ES=this._$EP())}C(t,e,{useDefault:s,reflect:i,wrapped:n},o){s&&!(this._$Ej??=new Map).has(t)&&(this._$Ej.set(t,o??e??this[t]),n!==!0||o!==void 0)||(this._$AL.has(t)||(this.hasUpdated||s||(e=void 0),this._$AL.set(t,e)),i===!0&&this._$Em!==t&&(this._$Eq??=new Set).add(t))}async _$EP(){this.isUpdatePending=!0;try{await this._$ES}catch(e){Promise.reject(e)}let t=this.scheduleUpdate();return t!=null&&await t,!this.isUpdatePending}scheduleUpdate(){return this.performUpdate()}performUpdate(){if(!this.isUpdatePending)return;if(!this.hasUpdated){if(this.renderRoot??=this.createRenderRoot(),this._$Ep){for(let[i,n]of this._$Ep)this[i]=n;this._$Ep=void 0}let s=this.constructor.elementProperties;if(s.size>0)for(let[i,n]of s){let{wrapped:o}=n,c=this[i];o!==!0||this._$AL.has(i)||c===void 0||this.C(i,void 0,n,c)}}let t=!1,e=this._$AL;try{t=this.shouldUpdate(e),t?(this.willUpdate(e),this._$EO?.forEach(s=>s.hostUpdate?.()),this.update(e)):this._$EM()}catch(s){throw t=!1,this._$EM(),s}t&&this._$AE(e)}willUpdate(t){}_$AE(t){this._$EO?.forEach(e=>e.hostUpdated?.()),this.hasUpdated||(this.hasUpdated=!0,this.firstUpdated(t)),this.updated(t)}_$EM(){this._$AL=new Map,this.isUpdatePending=!1}get updateComplete(){return this.getUpdateComplete()}getUpdateComplete(){return this._$ES}shouldUpdate(t){return!0}update(t){this._$Eq&&=this._$Eq.forEach(e=>this._$ET(e,this[e])),this._$EM()}updated(t){}firstUpdated(t){}};$.elementStyles=[],$.shadowRootOptions={mode:"open"},$[M("elementProperties")]=new Map,$[M("finalized")]=new Map,Wt?.({ReactiveElement:$}),(j.reactiveElementVersions??=[]).push("2.1.2");var it=globalThis,mt=r=>r,H=it.trustedTypes,yt=H?H.createPolicy("lit-html",{createHTML:r=>r}):void 0,bt="$lit$",b=`lit$${Math.random().toFixed(9).slice(2)}$`,wt="?"+b,Yt=`<${wt}>`,S=document,R=()=>S.createComment(""),O=r=>r===null||typeof r!="object"&&typeof r!="function",rt=Array.isArray,Gt=r=>rt(r)||typeof r?.[Symbol.iterator]=="function",Z=`[ 	
+\f\r]`,U=/<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g,_t=/-->/g,ft=/>/g,A=RegExp(`>|${Z}(?:([^\\s"'>=/]+)(${Z}*=${Z}*(?:[^ 	
+\f\r"'\`<>=]|("|')|))|$)`,"g"),vt=/'/g,gt=/"/g,At=/^(?:script|style|textarea|title)$/i,nt=r=>(t,...e)=>({_$litType$:r,strings:t,values:e}),d=nt(1),le=nt(2),ce=nt(3),k=Symbol.for("lit-noChange"),l=Symbol.for("lit-nothing"),$t=new WeakMap,x=S.createTreeWalker(S,129);function xt(r,t){if(!rt(r)||!r.hasOwnProperty("raw"))throw Error("invalid template strings array");return yt!==void 0?yt.createHTML(t):t}var Jt=(r,t)=>{let e=r.length-1,s=[],i,n=t===2?"<svg>":t===3?"<math>":"",o=U;for(let c=0;c<e;c++){let a=r[c],m,h,p=-1,u=0;for(;u<a.length&&(o.lastIndex=u,h=o.exec(a),h!==null);)u=o.lastIndex,o===U?h[1]==="!--"?o=_t:h[1]!==void 0?o=ft:h[2]!==void 0?(At.test(h[2])&&(i=RegExp("</"+h[2],"g")),o=A):h[3]!==void 0&&(o=A):o===A?h[0]===">"?(o=i??U,p=-1):h[1]===void 0?p=-2:(p=o.lastIndex-h[2].length,m=h[1],o=h[3]===void 0?A:h[3]==='"'?gt:vt):o===gt||o===vt?o=A:o===_t||o===ft?o=U:(o=A,i=void 0);let _=o===A&&r[c+1].startsWith("/>")?" ":"";n+=o===U?a+Yt:p>=0?(s.push(m),a.slice(0,p)+bt+a.slice(p)+b+_):a+b+(p===-2?c:_)}return[xt(r,n+(r[e]||"<?>")+(t===2?"</svg>":t===3?"</math>":"")),s]},z=class r{constructor({strings:t,_$litType$:e},s){let i;this.parts=[];let n=0,o=0,c=t.length-1,a=this.parts,[m,h]=Jt(t,e);if(this.el=r.createElement(m,s),x.currentNode=this.el.content,e===2||e===3){let p=this.el.content.firstChild;p.replaceWith(...p.childNodes)}for(;(i=x.nextNode())!==null&&a.length<c;){if(i.nodeType===1){if(i.hasAttributes())for(let p of i.getAttributeNames())if(p.endsWith(bt)){let u=h[o++],_=i.getAttribute(p).split(b),E=/([.?@])?(.*)/.exec(u);a.push({type:1,index:n,name:E[2],strings:_,ctor:E[1]==="."?X:E[1]==="?"?tt:E[1]==="@"?et:T}),i.removeAttribute(p)}else p.startsWith(b)&&(a.push({type:6,index:n}),i.removeAttribute(p));if(At.test(i.tagName)){let p=i.textContent.split(b),u=p.length-1;if(u>0){i.textContent=H?H.emptyScript:"";for(let _=0;_<u;_++)i.append(p[_],R()),x.nextNode(),a.push({type:2,index:++n});i.append(p[u],R())}}}else if(i.nodeType===8)if(i.data===wt)a.push({type:2,index:n});else{let p=-1;for(;(p=i.data.indexOf(b,p+1))!==-1;)a.push({type:7,index:n}),p+=b.length-1}n++}}static createElement(t,e){let s=S.createElement("template");return s.innerHTML=t,s}};function C(r,t,e=r,s){if(t===k)return t;let i=s!==void 0?e._$Co?.[s]:e._$Cl,n=O(t)?void 0:t._$litDirective$;return i?.constructor!==n&&(i?._$AO?.(!1),n===void 0?i=void 0:(i=new n(r),i._$AT(r,e,s)),s!==void 0?(e._$Co??=[])[s]=i:e._$Cl=i),i!==void 0&&(t=C(r,i._$AS(r,t.values),i,s)),t}var Q=class{constructor(t,e){this._$AV=[],this._$AN=void 0,this._$AD=t,this._$AM=e}get parentNode(){return this._$AM.parentNode}get _$AU(){return this._$AM._$AU}u(t){let{el:{content:e},parts:s}=this._$AD,i=(t?.creationScope??S).importNode(e,!0);x.currentNode=i;let n=x.nextNode(),o=0,c=0,a=s[0];for(;a!==void 0;){if(o===a.index){let m;a.type===2?m=new q(n,n.nextSibling,this,t):a.type===1?m=new a.ctor(n,a.name,a.strings,this,t):a.type===6&&(m=new st(n,this,t)),this._$AV.push(m),a=s[++c]}o!==a?.index&&(n=x.nextNode(),o++)}return x.currentNode=S,i}p(t){let e=0;for(let s of this._$AV)s!==void 0&&(s.strings!==void 0?(s._$AI(t,s,e),e+=s.strings.length-2):s._$AI(t[e])),e++}},q=class r{get _$AU(){return this._$AM?._$AU??this._$Cv}constructor(t,e,s,i){this.type=2,this._$AH=l,this._$AN=void 0,this._$AA=t,this._$AB=e,this._$AM=s,this.options=i,this._$Cv=i?.isConnected??!0}get parentNode(){let t=this._$AA.parentNode,e=this._$AM;return e!==void 0&&t?.nodeType===11&&(t=e.parentNode),t}get startNode(){return this._$AA}get endNode(){return this._$AB}_$AI(t,e=this){t=C(this,t,e),O(t)?t===l||t==null||t===""?(this._$AH!==l&&this._$AR(),this._$AH=l):t!==this._$AH&&t!==k&&this._(t):t._$litType$!==void 0?this.$(t):t.nodeType!==void 0?this.T(t):Gt(t)?this.k(t):this._(t)}O(t){return this._$AA.parentNode.insertBefore(t,this._$AB)}T(t){this._$AH!==t&&(this._$AR(),this._$AH=this.O(t))}_(t){this._$AH!==l&&O(this._$AH)?this._$AA.nextSibling.data=t:this.T(S.createTextNode(t)),this._$AH=t}$(t){let{values:e,_$litType$:s}=t,i=typeof s=="number"?this._$AC(t):(s.el===void 0&&(s.el=z.createElement(xt(s.h,s.h[0]),this.options)),s);if(this._$AH?._$AD===i)this._$AH.p(e);else{let n=new Q(i,this),o=n.u(this.options);n.p(e),this.T(o),this._$AH=n}}_$AC(t){let e=$t.get(t.strings);return e===void 0&&$t.set(t.strings,e=new z(t)),e}k(t){rt(this._$AH)||(this._$AH=[],this._$AR());let e=this._$AH,s,i=0;for(let n of t)i===e.length?e.push(s=new r(this.O(R()),this.O(R()),this,this.options)):s=e[i],s._$AI(n),i++;i<e.length&&(this._$AR(s&&s._$AB.nextSibling,i),e.length=i)}_$AR(t=this._$AA.nextSibling,e){for(this._$AP?.(!1,!0,e);t!==this._$AB;){let s=mt(t).nextSibling;mt(t).remove(),t=s}}setConnected(t){this._$AM===void 0&&(this._$Cv=t,this._$AP?.(t))}},T=class{get tagName(){return this.element.tagName}get _$AU(){return this._$AM._$AU}constructor(t,e,s,i,n){this.type=1,this._$AH=l,this._$AN=void 0,this.element=t,this.name=e,this._$AM=i,this.options=n,s.length>2||s[0]!==""||s[1]!==""?(this._$AH=Array(s.length-1).fill(new String),this.strings=s):this._$AH=l}_$AI(t,e=this,s,i){let n=this.strings,o=!1;if(n===void 0)t=C(this,t,e,0),o=!O(t)||t!==this._$AH&&t!==k,o&&(this._$AH=t);else{let c=t,a,m;for(t=n[0],a=0;a<n.length-1;a++)m=C(this,c[s+a],e,a),m===k&&(m=this._$AH[a]),o||=!O(m)||m!==this._$AH[a],m===l?t=l:t!==l&&(t+=(m??"")+n[a+1]),this._$AH[a]=m}o&&!i&&this.j(t)}j(t){t===l?this.element.removeAttribute(this.name):this.element.setAttribute(this.name,t??"")}},X=class extends T{constructor(){super(...arguments),this.type=3}j(t){this.element[this.name]=t===l?void 0:t}},tt=class extends T{constructor(){super(...arguments),this.type=4}j(t){this.element.toggleAttribute(this.name,!!t&&t!==l)}},et=class extends T{constructor(t,e,s,i,n){super(t,e,s,i,n),this.type=5}_$AI(t,e=this){if((t=C(this,t,e,0)??l)===k)return;let s=this._$AH,i=t===l&&s!==l||t.capture!==s.capture||t.once!==s.once||t.passive!==s.passive,n=t!==l&&(s===l||i);i&&this.element.removeEventListener(this.name,this,s),n&&this.element.addEventListener(this.name,this,t),this._$AH=t}handleEvent(t){typeof this._$AH=="function"?this._$AH.call(this.options?.host??this.element,t):this._$AH.handleEvent(t)}},st=class{constructor(t,e,s){this.element=t,this.type=6,this._$AN=void 0,this._$AM=e,this.options=s}get _$AU(){return this._$AM._$AU}_$AI(t){C(this,t)}};var Zt=it.litHtmlPolyfillSupport;Zt?.(z,q),(it.litHtmlVersions??=[]).push("3.3.3");var St=(r,t,e)=>{let s=e?.renderBefore??t,i=s._$litPart$;if(i===void 0){let n=e?.renderBefore??null;s._$litPart$=i=new q(t.insertBefore(R(),n),n,void 0,e??{})}return i._$AI(r),i};var ot=globalThis,w=class extends ${constructor(){super(...arguments),this.renderOptions={host:this},this._$Do=void 0}createRenderRoot(){let t=super.createRenderRoot();return this.renderOptions.renderBefore??=t.firstChild,t}update(t){let e=this.render();this.hasUpdated||(this.renderOptions.isConnected=this.isConnected),super.update(t),this._$Do=St(e,this.renderRoot,this.renderOptions)}connectedCallback(){super.connectedCallback(),this._$Do?.setConnected(!0)}disconnectedCallback(){super.disconnectedCallback(),this._$Do?.setConnected(!1)}render(){return k}};w._$litElement$=!0,w.finalized=!0,ot.litElementHydrateSupport?.({LitElement:w});var Qt=ot.litElementPolyfillSupport;Qt?.({LitElement:w});(ot.litElementVersions??=[]).push("4.2.2");var kt=r=>(t,e)=>{e!==void 0?e.addInitializer(()=>{customElements.define(r,t)}):customElements.define(r,t)};var Xt={attribute:!0,type:String,converter:N,reflect:!1,hasChanged:B},te=(r=Xt,t,e)=>{let{kind:s,metadata:i}=e,n=globalThis.litPropertyMetadata.get(i);if(n===void 0&&globalThis.litPropertyMetadata.set(i,n=new Map),s==="setter"&&((r=Object.create(r)).wrapped=!0),n.set(e.name,r),s==="accessor"){let{name:o}=e;return{set(c){let a=t.get.call(this);t.set.call(this,c),this.requestUpdate(o,a,r,!0,c)},init(c){return c!==void 0&&this.C(o,void 0,r,c),c}}}if(s==="setter"){let{name:o}=e;return function(c){let a=this[o];t.call(this,c),this.requestUpdate(o,a,r,!0,c)}}throw Error("Unsupported decorator location: "+s)};function P(r){return(t,e)=>typeof e=="object"?te(r,t,e):((s,i,n)=>{let o=i.hasOwnProperty(n);return i.constructor.createProperty(n,s),o?Object.getOwnPropertyDescriptor(i,n):void 0})(r,t,e)}function g(r){return P({...r,state:!0,attribute:!1})}var Et=["mon","tue","wed","thu","fri","sat","sun"],ee={mon:"Mon",tue:"Tue",wed:"Wed",thu:"Thu",fri:"Fri",sat:"Sat",sun:"Sun"};function V(r,t){let e=/T(\d{2}):(\d{2})/.exec(r||"");if(!e)return"";let s=Number(e[1]);return t==="24h"?`${e[1]}:${e[2]}`:`${(s+11)%12+1}:${e[2]} ${s<12?"AM":"PM"}`}function at(r,t){let e=r.attributes||{};return e.paused?{key:"paused",label:"Paused"}:r.state==="on"?{key:"given",label:"Given"}:e.skipped_today?{key:"skipped",label:"Skipped"}:e.missed?{key:"missed",label:"Missed"}:e.scheduled_at&&Date.parse(e.scheduled_at)<=t?{key:"due",label:"Due now"}:{key:"upcoming",label:"Upcoming"}}function Tt(r){switch(r.schedule_type){case"interval":return Number(r.interval_days)===1?"Every day":`Every ${r.interval_days} days`;case"cycle":return`${r.cycle_on} days on, ${r.cycle_off} off`;case"monthly":return`Monthly on ${(r.month_days||[]).join(", ")}`;case"prn":return"As needed";case"relative":return`${r.relative_count} a day, ${r.relative_offset_hours} h apart`;default:{let t=r.days&&r.days.length?r.days:Et;if(t.length===7)return"Every day";let e=new Set(t);return t.length===2&&e.has("sat")&&e.has("sun")?"Weekends":t.length===5&&!e.has("sat")&&!e.has("sun")?"Weekdays":Et.filter(s=>e.has(s)).map(s=>ee[s]).join(", ")}}}var Ct={weekdays:["days","anchor_date","end_date"],interval:["interval_days","anchor_date","end_date"],cycle:["cycle_on","cycle_off","anchor_date","end_date"],monthly:["month_days","anchor_date","end_date"],relative:["relative_count","relative_offset_hours","days","anchor_date","end_date"],prn:["min_interval_hours","max_per_day"]};function dt(r){return Ct[r||"weekdays"]||Ct.weekdays}function Pt(r){let t=r.schedule_type||"weekdays",e={time:String(r.time||"").slice(0,5),meds:String(r.meds||"").trim(),schedule_type:t};for(let s of dt(t)){let i=r[s];i==null||i===""||Array.isArray(i)&&!i.length||(e[s]=s==="month_days"?i.map(n=>Number(n)):i)}return e}function Dt(r){let t={...r};return Array.isArray(t.month_days)&&(t.month_days=t.month_days.map(String)),t}var se=["supply_units","supply_per_dose","supply_threshold","supply_refill_to"];function Mt(r){let t={supply_med:r.supply_med};for(let e of se)t[e]=Number(r[e]??0);return t.supply_unit=String(r.supply_unit||"").trim(),t.supply_refill_add=!!r.supply_refill_add,t}function K(r){let t=new Set;for(let e of r||[])for(let s of String(e.meds||"").split(/\s*(?:,|&|\+|\s\/\s)\s*/))s.trim()&&t.add(s.trim());return[...t]}function Nt(r){return r.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g,"_").replace(/^_+|_+$/g,"")}function Ut(r,t){let e={};for(let s of r){let i=at(s,t).key;e[i]=(e[i]||0)+1}return e}var Rt="household_pill_watch",Ot="/config/integrations/integration/household_pill_watch",ie={time:"Time",meds:"Medications (comma separated)",schedule_type:"Repeats",days:"Days",interval_days:"Every N days",cycle_on:"Days on",cycle_off:"Days off",month_days:"Days of the month",relative_count:"Doses per day",relative_offset_hours:"Hours between doses",min_interval_hours:"At least this many hours apart",max_per_day:"At most this many a day",anchor_date:"Start date",end_date:"End date",supply_med:"Medication",supply_units:"On hand",supply_per_dose:"Per dose",supply_threshold:"Warn when at or below",supply_refill_to:"Refill to",supply_unit:"Unit (tablets, ml...)",supply_refill_add:"Refill adds instead of setting the count",full_name:"Full name",strength:"Strength",brand:"Brand",prescribed_for:"Prescribed for",dosage:"Dosage instructions",delivery:"Delivery",critical:"Critical alerts (break through silent mode)",nag_minutes:"Latest-dose window (minutes)",nag_interval:"Minutes between reminders",travel_miles:'Ask "travelling?" beyond (miles)',alert_zones:"Alert zones",watch_device:"Watch (Wrist Assistant)",time_format:"Time format",reset_time:"Daily reset",caretakers:"Caretakers",travels_with:"Travels with"},W=r=>r.map(([t,e])=>({value:t,label:e})),zt=W([["mon","Mon"],["tue","Tue"],["wed","Wed"],["thu","Thu"],["fri","Fri"],["sat","Sat"],["sun","Sun"]]),v=(r,t,e=1)=>({number:{min:r,max:t,step:e,mode:"box"}}),y=class extends w{constructor(){super(...arguments);this.narrow=!1;this.patients=null;this.detail=null;this.tab="today";this.editing=null;this.form={};this.alertsForm={};this.petForm={};this.error="";this.busy=!1;this._loaded=!1}connectedCallback(){super.connectedCallback(),this._timer=window.setInterval(()=>this.requestUpdate(),3e4)}disconnectedCallback(){super.disconnectedCallback(),window.clearInterval(this._timer)}willUpdate(){this.hass&&!this._loaded&&(this._loaded=!0,this.loadPatients())}ws(e,s={}){return this.hass.callWS({type:`${Rt}/${e}`,...s})}async loadPatients(){try{this.patients=await this.ws("patients")}catch(e){this.patients=[],this.error=e?.message||"Could not load patients"}}async openPatient(e){this.editing=null,this.error="",this.tab="today",await this.reloadDetail(e)}async reloadDetail(e=this.detail?.entry_id){let s=await this.ws("patient",{entry_id:e});this.detail=s,this.alertsForm={...s.settings,...s.reminder},this.petForm={caretakers:s.settings.caretakers||[],travels_with:s.settings.travels_with||""}}back(){this.detail=null,this.editing=null,this.error="",this.loadPatients()}toast(e){this.dispatchEvent(new CustomEvent("hass-notification",{detail:{message:e},bubbles:!0,composed:!0}))}async run(e,s){this.busy=!0,this.error="";try{return await e(),this.toast(s),!0}catch(i){return this.error=i?.message||String(i),!1}finally{this.busy=!1}}st(e){return e?this.hass?.states?.[e]:void 0}todayDoses(e){return(e?.dose_switches||[]).map(s=>this.st(s)).filter(s=>s&&s.attributes.medications!==void 0).filter(s=>s.attributes.scheduled_today||s.attributes.schedule_type==="prn").sort((s,i)=>String(s.attributes.scheduled_at||s.attributes.dose_time).localeCompare(String(i.attributes.scheduled_at||i.attributes.dose_time)))}service(e,s,i,n={}){this.hass.callService(e,s,{entity_id:i,...n})}editDose(e){this.error="",this.editing={kind:"dose",key:e},this.form=e===null?{time:"08:00",meds:"",schedule_type:"weekdays",days:zt.map(s=>s.value)}:Dt(this.detail.doses[e])}async saveDose(){let e={entry_id:this.detail.entry_id,dose:Pt(this.form)};this.editing?.key!==null&&this.editing?.key!==void 0&&(e.index=this.editing.key),await this.run(()=>this.ws("dose/save",e),"Dose saved")&&(this.editing=null,await this.reloadDetail())}async deleteDose(e){let s=this.detail.doses[e];window.confirm(`Delete the ${s.time} dose (${s.meds})?`)&&await this.run(()=>this.ws("dose/remove",{entry_id:this.detail.entry_id,index:e}),"Dose deleted")&&await this.reloadDetail()}editSupply(e){this.error="",this.editing={kind:"supply",key:e};let s=(this.detail.supplies||[]).find(i=>i.supply_med===e);this.form=s?{...s}:{supply_med:"",supply_units:30,supply_per_dose:1,supply_threshold:7,supply_refill_to:30}}async saveSupply(){await this.run(()=>this.ws("supply/save",{entry_id:this.detail.entry_id,supply:Mt(this.form)}),"Supply saved")&&(this.editing=null,await this.reloadDetail())}async deleteSupply(e){window.confirm(`Stop tracking the supply of ${e}?`)&&await this.run(()=>this.ws("supply/remove",{entry_id:this.detail.entry_id,med:e}),"Supply removed")&&await this.reloadDetail()}editMedication(e){this.error="",this.editing={kind:"medication",key:e};let s=(this.detail.medications||[]).find(i=>i.med_name===e);this.form={...s||{},med_name:e}}async saveMedication(){await this.run(()=>this.ws("medication/save",{entry_id:this.detail.entry_id,medication:this.form}),"Medication saved")&&(this.editing=null,await this.reloadDetail())}async saveAlerts(){let e=this.alertsForm,s={delivery:e.delivery,critical:!!e.critical,travel_miles:Number(e.travel_miles),alert_zones:e.alert_zones&&e.alert_zones.length?e.alert_zones:["zone.home"]};e.watch_device!==void 0&&(s.watch_device=e.watch_device||null);let i={nag_minutes:Number(e.nag_minutes),nag_interval:Number(e.nag_interval),time_format:e.time_format,reset_time:String(e.reset_time||"00:01").slice(0,5)},n=this.detail.entry_id;await this.run(async()=>{await this.ws("settings/update",{entry_id:n,settings:s}),await this.ws("reminder/save",{entry_id:n,reminder:i})},"Alert settings saved")&&await this.reloadDetail()}async savePetCare(){let e={caretakers:this.petForm.caretakers||[],travels_with:this.petForm.travels_with||null};await this.run(()=>this.ws("settings/update",{entry_id:this.detail.entry_id,settings:e}),"Pet care saved")&&await this.reloadDetail()}render(){return this.hass?d`
+      <div class="toolbar">
+        ${this.detail?d`<button class="icon" @click=${this.back} title="All patients">←</button>
+              <h1>${this.detail.patient}</h1>`:d`<h1>Pill Watch</h1>`}
+        <span class="spacer"></span>
+        ${this.hass.user?.is_admin?d`<a class="link" href=${Ot}>Add a person or pet</a>`:l}
+      </div>
+      <div class="content">${this.detail?this.renderPatient():this.renderOverview()}</div>
+    `:l}renderOverview(){if(this.patients===null)return d`<div class="empty">Loading…</div>`;if(!this.patients.length)return d`<div class="empty">
+        <h2>No patients you can manage yet</h2>
+        <p>Add a person or pet in <a href=${Ot}>Settings → Devices &amp; services</a>.
+          A person you are linked to (or a pet you care for) then shows up here.</p>
+        ${this.error?d`<p class="error">${this.error}</p>`:l}
+      </div>`;let e=Date.now();return d`<div class="grid">
+      ${this.patients.map(s=>{let i=this.todayDoses(s.entities),n=Ut(i,e),o=this.st(s.entities?.alerts),c=this.st(s.entities?.local_time);return d`<button class="card patient" @click=${()=>this.openPatient(s.entry_id)}>
+          <div class="row"><strong>${s.patient}</strong>
+            <span class="muted">${s.patient_type==="person"?"":s.patient_type}</span></div>
+          <div class="chips">
+            ${["missed","due","upcoming","given","skipped"].map(a=>n[a]?d`<span class="chip ${a}">${n[a]} ${a}</span>`:l)}
+            ${i.length?l:d`<span class="muted">No doses today</span>`}
+          </div>
+          <div class="muted small">
+            ${c?d`${c.state} · `:l}${o?d`Alerts: ${o.state}`:l}
+          </div>
+        </button>`})}
+    </div>`}renderPatient(){let e=this.detail,s=[["today","Today"],["schedule","Schedule"],["supplies","Supplies"],["medications","Medications"],["alerts","Alerts"]];return e.patient_type!=="person"&&s.push(["pet","Pet care"]),d`
+      <nav class="tabs">
+        ${s.map(([i,n])=>d`<button class=${this.tab===i?"tab active":"tab"}
+          @click=${()=>{this.tab=i,this.editing=null,this.error=""}}>${n}</button>`)}
+      </nav>
+      ${this.tab==="today"?this.renderToday():l}
+      ${this.tab==="schedule"?this.renderSchedule():l}
+      ${this.tab==="supplies"?this.renderSupplies():l}
+      ${this.tab==="medications"?this.renderMedications():l}
+      ${this.tab==="alerts"?this.renderAlerts():l}
+      ${this.tab==="pet"?this.renderPet():l}
+    `}renderToday(){let e=this.detail.entities||{},s=Date.now(),i=this.todayDoses(e),n=this.st(e.alerts),o=this.st(e.local_time),c=this.st(e.time_zone),a=this.st(e.skip_next),m=this.st(e.alert_to),h=n?.attributes||{},p=h.travelling?`Travelling, ${h.miles_from_last_zone??"?"} mi from home`:h.in_zone?`At ${h.closest_zone||"home"}`:`Away (closest: ${h.closest_zone||"home"})`;return d`
+      <div class="card">
+        <div class="muted">${o?`${o.state}${c?` \xB7 ${c.state}`:""}`:""}
+          ${n?d` · Alerts ${n.state} · ${p}`:l}</div>
+        ${i.length?i.map(u=>{let _=at(u,s),E=u.attributes.scheduled_at?V(u.attributes.scheduled_at,u.attributes.time_format):u.attributes.dose_time;return d`<div class="dose">
+                <span class="time">${E}</span>
+                <span class="meds">${u.attributes.medications}</span>
+                <span class="chip ${_.key}">${_.label}</span>
+                ${_.key==="given"?d`<button class="flat" data-action="undo"
+                      @click=${()=>this.service("switch","turn_off",u.entity_id)}>Undo</button>`:_.key==="paused"||_.key==="skipped"?l:d`<button data-action="taken"
+                          @click=${()=>this.service("switch","turn_on",u.entity_id)}>Taken</button>
+                        <button class="flat" data-action="skip"
+                          @click=${()=>this.service(Rt,"skip_today",u.entity_id)}>Skip</button>`}
+              </div>`}):d`<div class="muted">No doses today.</div>`}
+      </div>
+      <div class="card">
+        <h3>Controls</h3>
+        ${a?d`<div class="row"><span>Skip next dose${a.attributes.target_dose_time?` (${a.attributes.target_dose_time})`:""}</span>
+              <button class="flat" @click=${()=>this.service("switch","toggle",e.skip_next)}>
+                ${a.state==="on"?"Cancel skip":"Skip next"}</button></div>`:l}
+        ${m?d`<div class="row"><span>Alert to</span>${this.entitySelect(m,e.alert_to)}</div>`:l}
+        ${e.remind_me_here?d`<div class="row"><span>Get alerts at this spot</span>
+              <button class="flat" @click=${()=>this.service("button","press",e.remind_me_here)}>
+                Remind me here</button></div>`:l}
+      </div>
+      <div class="card">
+        <h3>Recent alerts</h3>
+        ${(h.recent||[]).length?(h.recent||[]).map(u=>d`<div class="row small">
+              <span>${V(u.time,"12h")} · ${this.st(u.dose)?.attributes?.medications||u.dose}</span>
+              <span class="chip ${u.kind}">${u.kind}${u.in_zone?"":" (away)"}</span></div>`):d`<div class="muted">No alerts yet.</div>`}
+      </div>
+    `}entitySelect(e,s){return d`<select @change=${i=>this.service("select","select_option",s,{option:i.target.value})}>
+      ${(e.attributes.options||[]).map(i=>d`<option value=${i} ?selected=${i===e.state}>${i}</option>`)}
+    </select>`}haForm(e,s,i){return d`<ha-form .hass=${this.hass} .data=${s} .schema=${e}
+      .computeLabel=${n=>ie[n.name]||n.name}
+      @value-changed=${n=>i({...n.detail.value})}></ha-form>`}editorButtons(e){return d`${this.error?d`<div class="error">${this.error}</div>`:l}
+      <div class="actions">
+        <button class="flat" @click=${()=>{this.editing=null,this.error=""}}>Cancel</button>
+        <button ?disabled=${this.busy} @click=${e}>Save</button>
+      </div>`}doseSchema(){let e={days:{name:"days",selector:{select:{multiple:!0,mode:"list",options:zt}}},interval_days:{name:"interval_days",selector:v(1,365)},cycle_on:{name:"cycle_on",selector:v(1,365)},cycle_off:{name:"cycle_off",selector:v(0,365)},month_days:{name:"month_days",selector:{select:{multiple:!0,mode:"dropdown",options:Array.from({length:31},(s,i)=>String(i+1))}}},relative_count:{name:"relative_count",selector:v(2,12)},relative_offset_hours:{name:"relative_offset_hours",selector:v(.5,24,.5)},min_interval_hours:{name:"min_interval_hours",selector:v(0,48,.5)},max_per_day:{name:"max_per_day",selector:v(0,24)},anchor_date:{name:"anchor_date",selector:{date:{}}},end_date:{name:"end_date",selector:{date:{}}}};return[{name:"time",required:!0,selector:{time:{}}},{name:"meds",required:!0,selector:{text:{}}},{name:"schedule_type",required:!0,selector:{select:{mode:"dropdown",options:W([["weekdays","On days of the week"],["interval","Every N days"],["cycle","On/off cycle"],["monthly","Monthly"],["relative","Several a day, timed from the last"],["prn","As needed"]])}}},...dt(this.form.schedule_type).map(s=>e[s])]}renderSchedule(){let e=this.detail;return d`<div class="card">
+      ${(e.doses||[]).length?e.doses.map((s,i)=>d`<div class="dose">
+            <span class="time">${s.schedule_type==="prn"?"\u2014":V(`T${s.time}`,e.reminder.time_format)}</span>
+            <span class="meds">${s.meds}<br><span class="muted small">${Tt(s)}${s.end_date?` until ${s.end_date}`:""}</span></span>
+            <button class="flat" @click=${()=>this.editDose(i)}>Edit</button>
+            <button class="flat danger" @click=${()=>this.deleteDose(i)}>Delete</button>
+          </div>`):d`<div class="muted">No doses yet.</div>`}
+      ${this.editing?.kind==="dose"?d`<div class="editor"><h3>${this.editing.key===null?"Add a dose":"Edit dose"}</h3>
+            ${this.haForm(this.doseSchema(),this.form,s=>this.form=s)}
+            ${this.editorButtons(()=>this.saveDose())}</div>`:d`<div class="actions"><button @click=${()=>this.editDose(null)}>Add a dose</button></div>`}
+    </div>`}renderSupplies(){let e=this.detail,s=e.entities||{},i=K(e.doses),n=new Set((e.supplies||[]).map(a=>a.supply_med)),o=i.filter(a=>!n.has(a)),c=[{name:"supply_med",required:!0,selector:{select:{mode:"dropdown",options:this.editing?.key?[this.editing.key]:o}}},{name:"supply_units",required:!0,selector:v(0,1e4)},{name:"supply_per_dose",required:!0,selector:v(0,99,.25)},{name:"supply_threshold",required:!0,selector:v(0,1e4)},{name:"supply_refill_to",required:!0,selector:v(0,1e4)},{name:"supply_unit",selector:{text:{}}},{name:"supply_refill_add",selector:{boolean:{}}}];return d`<div class="card">
+      ${(e.supplies||[]).length?e.supplies.map(a=>{let m=Nt(a.supply_med),h=this.st(s.supplies?.[m]),p=s.refill_buttons?.[m],u=h&&Number(h.state)<=Number(a.supply_threshold);return d`<div class="dose">
+              <span class="meds">${a.supply_med}<br><span class="muted small">
+                ${h?h.state:a.supply_units} ${a.supply_unit||"on hand"} · warn at ${a.supply_threshold}</span></span>
+              ${u?d`<span class="chip missed">Low</span>`:l}
+              ${p?d`<button class="flat" @click=${()=>this.service("button","press",p)}>Refill</button>`:l}
+              <button class="flat" @click=${()=>this.editSupply(a.supply_med)}>Edit</button>
+              <button class="flat danger" @click=${()=>this.deleteSupply(a.supply_med)}>Remove</button>
+            </div>`}):d`<div class="muted">No supplies tracked yet.</div>`}
+      ${this.editing?.kind==="supply"?d`<div class="editor"><h3>${this.editing.key?"Edit supply":"Track a supply"}</h3>
+            ${this.haForm(c,this.form,a=>this.form=a)}
+            ${this.editorButtons(()=>this.saveSupply())}</div>`:o.length?d`<div class="actions"><button @click=${()=>this.editSupply(null)}>Track a supply</button></div>`:l}
+    </div>`}renderMedications(){let e=this.detail,s=new Map((e.medications||[]).map(n=>[n.med_name,n])),i=["full_name","strength","brand","prescribed_for","dosage"].map(n=>({name:n,selector:{text:{}}}));return d`<div class="card">
+      ${K(e.doses).map(n=>{let o=s.get(n)||{},c=[o.full_name,o.strength,o.brand,o.prescribed_for&&`for ${o.prescribed_for}`,o.dosage].filter(Boolean).join(" \xB7 ");return d`<div class="dose">
+          <span class="meds">${n}<br><span class="muted small">${c||"No details yet"}</span></span>
+          <button class="flat" @click=${()=>this.editMedication(n)}>Edit</button>
+        </div>`})}
+      ${K(e.doses).length?l:d`<div class="muted">Add a dose first.</div>`}
+      ${this.editing?.kind==="medication"?d`<div class="editor"><h3>${this.editing.key}</h3>
+            ${this.haForm(i,this.form,n=>this.form={...n,med_name:this.editing?.key})}
+            ${this.editorButtons(()=>this.saveMedication())}</div>`:l}
+    </div>`}renderAlerts(){let e=(this.hass.config?.components||[]).includes("wrist_assistant"),s=[{name:"delivery",required:!0,selector:{select:{mode:"list",options:W([["off","Off"],["shadow","Shadow (record only, send nothing)"],["live","Live (send to the phone)"]])}}},{name:"critical",selector:{boolean:{}}},{name:"alert_zones",selector:{entity:{domain:"zone",multiple:!0}}},{name:"nag_minutes",required:!0,selector:v(5,720,5)},{name:"nag_interval",required:!0,selector:v(5,120,5)},{name:"travel_miles",required:!0,selector:v(5,2e3,5)},{name:"time_format",required:!0,selector:{select:{mode:"dropdown",options:W([["12h","12-hour"],["24h","24-hour"]])}}},{name:"reset_time",required:!0,selector:{time:{}}}];return e&&s.push({name:"watch_device",selector:{device:{integration:"wrist_assistant"}}}),d`<div class="card">
+      ${this.haForm(s,this.alertsForm,i=>this.alertsForm=i)}
+      ${this.error?d`<div class="error">${this.error}</div>`:l}
+      <div class="actions"><button ?disabled=${this.busy} @click=${()=>this.saveAlerts()}>Save</button></div>
+    </div>`}renderPet(){let e=this.detail.entities||{},s=this.st(e.whereabouts),i=[{name:"caretakers",selector:{entity:{domain:"person",multiple:!0}}},{name:"travels_with",selector:{entity:{domain:"person"}}}];return d`<div class="card">
+      ${s?d`<div class="row"><span>Whereabouts</span>${this.entitySelect(s,e.whereabouts)}</div>`:l}
+      ${this.haForm(i,this.petForm,n=>this.petForm=n)}
+      ${this.error?d`<div class="error">${this.error}</div>`:l}
+      <div class="actions"><button ?disabled=${this.busy} @click=${()=>this.savePetCare()}>Save</button></div>
+    </div>`}};y.styles=G`
+    :host {
+      display: block;
+      min-height: 100vh;
+      background: var(--primary-background-color);
+      color: var(--primary-text-color);
+      font-family: var(--ha-font-family-body, var(--paper-font-body1_-_font-family, sans-serif));
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     }
-    this._render();
-  }
-
-  set narrow(value) {
-    this._narrow = value;
-  }
-
-  set panel(value) {
-    this._panel = value;
-  }
-
-  connectedCallback() {
-    if (!this.shadowRoot) {
-      this.attachShadow({ mode: "open" });
-      this.shadowRoot.addEventListener("click", (ev) => this._onClick(ev));
-      this.shadowRoot.addEventListener("change", (ev) => this._onChange(ev));
-    }
-    this._timer = setInterval(() => this._render(), 30000);
-    this._render();
-  }
-
-  disconnectedCallback() {
-    clearInterval(this._timer);
-  }
-
-  // Group this integration's entities by patient device.
-  _patients() {
-    const hass = this._hass;
-    const byDevice = new Map();
-    for (const entry of Object.values(hass.entities || {})) {
-      if (entry.platform !== DOMAIN || !entry.device_id) continue;
-      const state = hass.states[entry.entity_id];
-      if (!state) continue;
-      if (!byDevice.has(entry.device_id)) byDevice.set(entry.device_id, []);
-      byDevice.get(entry.device_id).push(state);
-    }
-    const patients = [];
-    for (const [deviceId, states] of byDevice) {
-      const device = (hass.devices || {})[deviceId];
-      const find = (pred) => states.find(pred);
-      patients.push({
-        name: device?.name_by_user || device?.name || "Patient",
-        doses: states
-          .filter((s) => s.entity_id.startsWith("switch.") && s.attributes.medications !== undefined)
-          .filter((s) => s.attributes.scheduled_today || s.attributes.schedule_type === "prn")
-          .sort((a, b) => String(a.attributes.scheduled_at || a.attributes.dose_time)
-            .localeCompare(String(b.attributes.scheduled_at || b.attributes.dose_time))),
-        localTime: find((s) => s.entity_id.endsWith("_local_time")),
-        timeZone: find((s) => s.entity_id.endsWith("_time_zone")),
-        alerts: find((s) => s.entity_id.endsWith("_alerts")),
-        skipNext: find((s) => s.entity_id.endsWith("_skip_next_dose")),
-        alertTo: find((s) => s.entity_id.endsWith("_alert_to")),
-        whereabouts: find((s) => s.entity_id.endsWith("_whereabouts")),
-        remindHere: find((s) => s.entity_id.endsWith("_remind_me_here")),
-        supplies: states.filter((s) => s.entity_id.startsWith("number.") && s.attributes.medication),
-        refills: states.filter((s) => s.entity_id.startsWith("button.") && s.attributes.medication),
-        skipButtons: states.filter((s) => s.entity_id.startsWith("button.") && s.entity_id.includes("_skip_")),
-      });
-    }
-    return patients.sort((a, b) => a.name.localeCompare(b.name));
-  }
-
-  _skipButtonFor(patient, dose) {
-    // Skip buttons are named "Skip <HH:MM> (<meds>)".
-    const time = (dose.attributes.dose_time || "").slice(0, 5);
-    return patient.skipButtons.find((b) =>
-      (b.attributes.friendly_name || "").includes(`Skip ${time}`));
-  }
-
-  _render() {
-    if (!this.shadowRoot || !this._hass) return;
-    const now = Date.now();
-    const patients = this._patients();
-    const cards = patients.map((p) => this._patientCard(p, now)).join("");
-    this.shadowRoot.innerHTML = `
-      <style>
-        :host { display: block; padding: 16px; background: var(--primary-background-color);
-                color: var(--primary-text-color); font-family: var(--paper-font-body1_-_font-family, sans-serif); }
-        header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
-        h1 { font-size: 24px; margin: 0; font-weight: 400; }
-        a.cfg { color: var(--primary-color); text-decoration: none; }
-        .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
-        .card { background: var(--card-background-color); border-radius: 12px; padding: 16px;
-                box-shadow: var(--ha-card-box-shadow, 0 1px 3px rgba(0,0,0,.2)); }
-        .card h2 { margin: 0 0 4px; font-size: 20px; font-weight: 500; }
-        .meta { color: var(--secondary-text-color); font-size: 14px; margin-bottom: 12px; }
-        .dose { display: flex; align-items: center; gap: 8px; padding: 8px 0;
-                border-top: 1px solid var(--divider-color); }
-        .dose .t { width: 72px; font-weight: 500; }
-        .dose .m { flex: 1; }
-        .pill { font-size: 12px; padding: 2px 8px; border-radius: 10px; }
-        .given { background: rgba(76,175,80,.2); } .skipped { background: rgba(158,158,158,.25); }
-        .missed { background: rgba(244,67,54,.25); } .due { background: rgba(255,152,0,.3); }
-        .upcoming { background: rgba(33,150,243,.15); } .paused { background: rgba(158,158,158,.25); }
-        button { background: var(--primary-color); color: var(--text-primary-color, #fff); border: 0;
-                 border-radius: 8px; padding: 6px 10px; cursor: pointer; font-size: 13px; }
-        button.flat { background: transparent; color: var(--primary-color); }
-        .row { display: flex; align-items: center; justify-content: space-between; padding: 6px 0; }
-        select { padding: 4px; border-radius: 6px; }
-        .section { margin-top: 12px; font-size: 13px; color: var(--secondary-text-color);
-                   text-transform: uppercase; letter-spacing: .05em; }
-        .empty { color: var(--secondary-text-color); padding: 8px 0; }
-        details.settings summary { cursor: pointer; }
-        details.settings select[multiple] { min-width: 160px; min-height: 64px; }
-        .msg { color: var(--secondary-text-color); font-size: 13px; }
-      </style>
-      <header>
-        <h1>Pill Watch</h1>
-        <a class="cfg" href="/config/integrations/integration/${DOMAIN}">Configure</a>
-      </header>
-      <div class="grid">${cards || '<div class="empty">No patients yet. Add one under Configure.</div>'}</div>`;
-  }
-
-  _patientCard(p, now) {
-    const tz = p.timeZone?.state;
-    const local = p.localTime?.state;
-    const a = p.alerts?.attributes || {};
-    const where = a.travelling
-      ? `Travelling, ${a.miles_from_last_zone ?? "?"} mi from home`
-      : a.in_zone ? `At ${esc(a.closest_zone || "home")}` : `Away (closest: ${esc(a.closest_zone || "home")})`;
-    const meta = [
-      local ? `${esc(local)}${tz ? ` · ${esc(tz)}` : ""}` : "",
-      p.alerts ? `Alerts: ${esc(p.alerts.state)} · ${where}` : "",
-    ].filter(Boolean).join("<br>");
-
-    const doses = p.doses.length
-      ? p.doses.map((d) => this._doseRow(p, d, now)).join("")
-      : '<div class="empty">No doses today.</div>';
-
-    const controls = [];
-    if (p.skipNext) {
-      const target = p.skipNext.attributes.target_dose_time;
-      controls.push(`<div class="row"><span>Skip next dose${target ? ` (${esc(target)})` : ""}</span>
-        <button class="flat" data-toggle="${p.skipNext.entity_id}">${p.skipNext.state === "on" ? "Cancel" : "Skip next"}</button></div>`);
-    }
-    for (const sel of [p.alertTo, p.whereabouts]) {
-      if (!sel) continue;
-      const opts = (sel.attributes.options || []).map((o) =>
-        `<option value="${esc(o)}" ${o === sel.state ? "selected" : ""}>${esc(o)}</option>`).join("");
-      controls.push(`<div class="row"><span>${esc(sel.attributes.friendly_name?.replace(p.name, "").trim())}</span>
-        <select data-select="${sel.entity_id}">${opts}</select></div>`);
-    }
-    if (p.remindHere) {
-      controls.push(`<div class="row"><span>Remind me at this spot</span>
-        <button class="flat" data-press="${p.remindHere.entity_id}">Remind me here</button></div>`);
-    }
-
-    const supplies = p.supplies.map((s) => {
-      const refill = p.refills.find((b) => b.attributes.medication === s.attributes.medication);
-      return `<div class="row"><span>${esc(s.attributes.medication)}: ${esc(s.state)}</span>
-        ${refill ? `<button class="flat" data-press="${refill.entity_id}">Refill</button>` : ""}</div>`;
-    }).join("");
-
-    const settings = this._settingsBlock(p);
-    return `<div class="card">
-      <h2>${esc(p.name)}</h2>
-      <div class="meta">${meta}</div>
-      <div class="section">Today</div>${doses}
-      ${controls.length ? `<div class="section">Controls</div>${controls.join("")}` : ""}
-      ${supplies ? `<div class="section">Supplies</div>${supplies}` : ""}
-      ${settings}
-    </div>`;
-  }
-
-  // Admin-only: this project's settings (alerts, travel, pet care).
-  _settingsBlock(p) {
-    const info = (this._settings || {})[p.name];
-    if (!this._hass.user?.is_admin || !info) return "";
-    const s = info.settings;
-    const ids = (domain) => Object.keys(this._hass.states).filter((e) => e.startsWith(`${domain}.`));
-    const multi = (name, domain, chosen) => `<select multiple data-field="${name}">${ids(domain)
-      .map((e) => `<option value="${esc(e)}" ${chosen.includes(e) ? "selected" : ""}>${esc(this._hass.states[e].attributes.friendly_name || e)}</option>`)
-      .join("")}</select>`;
-    const pet = info.patient_type !== "person";
-    return `<details class="settings" data-entry="${esc(info.entry_id)}">
-      <summary class="section">Settings</summary>
-      <div class="row"><span>Delivery</span><select data-field="delivery">${["off", "shadow", "live"]
-        .map((o) => `<option ${o === s.delivery ? "selected" : ""}>${o}</option>`).join("")}</select></div>
-      <div class="row"><span>Critical alerts</span><input type="checkbox" data-field="critical" ${s.critical ? "checked" : ""}></div>
-      <div class="row"><span>Travel distance (mi)</span><input type="number" min="5" max="2000" step="5" data-field="travel_miles" value="${esc(s.travel_miles)}"></div>
-      <div class="row"><span>Alert zones</span>${multi("alert_zones", "zone", s.alert_zones)}</div>
-      ${pet ? `<div class="row"><span>Caretakers</span>${multi("caretakers", "person", s.caretakers)}</div>
-      <div class="row"><span>Travels with</span><select data-field="travels_with"><option value="">-</option>${ids("person")
-        .map((e) => `<option value="${esc(e)}" ${e === s.travels_with ? "selected" : ""}>${esc(this._hass.states[e].attributes.friendly_name || e)}</option>`).join("")}</select></div>` : ""}
-      <div class="row"><span class="msg"></span><button data-save="${esc(info.entry_id)}">Save</button></div>
-    </details>`;
-  }
-
-  async _saveSettings(entryId) {
-    const box = this.shadowRoot.querySelector(`details[data-entry="${entryId}"]`);
-    const field = (n) => box.querySelector(`[data-field="${n}"]`);
-    const selected = (n) => (field(n) ? [...field(n).selectedOptions].map((o) => o.value) : undefined);
-    const settings = {
-      delivery: field("delivery").value,
-      critical: field("critical").checked,
-      travel_miles: Number(field("travel_miles").value),
-      alert_zones: selected("alert_zones"),
-    };
-    if (field("caretakers")) {
-      settings.caretakers = selected("caretakers");
-      settings.travels_with = field("travels_with").value || null;
-    }
-    const msg = box.querySelector(".msg");
-    try {
-      await this._hass.callWS({ type: `${DOMAIN}/settings/update`, entry_id: entryId, settings });
-      msg.textContent = "Saved";
-      this._editing = false;
-      await this._loadSettings();
-    } catch (err) {
-      msg.textContent = err?.message || "Could not save";
-    }
-  }
-
-  _doseRow(p, d, now) {
-    const a = d.attributes;
-    const [cls, label] = doseStatus(d, now);
-    const time = a.scheduled_at ? wallTime(a.scheduled_at, a.time_format) : esc(a.dose_time || "");
-    const skip = this._skipButtonFor(p, d);
-    let actions = "";
-    if (cls === "given") {
-      actions = `<button class="flat" data-off="${d.entity_id}">Undo</button>`;
-    } else if (cls !== "paused" && cls !== "skipped") {
-      actions = `<button data-on="${d.entity_id}">Taken</button>
-        <button class="flat" data-skip="${d.entity_id}" ${skip ? `data-skipbtn="${skip.entity_id}"` : ""}>Skip</button>`;
-    }
-    return `<div class="dose"><span class="t">${esc(time)}</span>
-      <span class="m">${esc(a.medications)}</span>
-      <span class="pill ${cls}">${label}</span>${actions}</div>`;
-  }
-
-  _onClick(ev) {
-    if (ev.target.closest("details.settings")) this._editing = true;
-    const el = ev.target.closest("button");
-    if (!el) return;
-    if (el.dataset.save) {
-      this._saveSettings(el.dataset.save);
-      return;
-    }
-    const hass = this._hass;
-    if (el.dataset.on) hass.callService("switch", "turn_on", { entity_id: el.dataset.on });
-    else if (el.dataset.off) hass.callService("switch", "turn_off", { entity_id: el.dataset.off });
-    else if (el.dataset.skip) hass.callService(DOMAIN, "skip_today", { entity_id: el.dataset.skip });
-    else if (el.dataset.toggle) hass.callService("switch", "toggle", { entity_id: el.dataset.toggle });
-    else if (el.dataset.press) hass.callService("button", "press", { entity_id: el.dataset.press });
-  }
-
-  _onChange(ev) {
-    const el = ev.target;
-    if (el.dataset?.field) {
-      this._editing = true;
-      return;
-    }
-    if (el.dataset?.select) {
-      this._hass.callService("select", "select_option", {
-        entity_id: el.dataset.select, option: el.value,
-      });
-    }
-  }
-}
-
-customElements.define("household-pill-watch-panel", HouseholdPillWatchPanel);
+    .toolbar { display: flex; align-items: center; gap: 12px; padding: 12px 16px;
+      background: var(--app-header-background-color, var(--primary-color));
+      color: var(--app-header-text-color, var(--text-primary-color, #fff)); }
+    .toolbar h1 { margin: 0; font-size: 20px; font-weight: 400; }
+    .toolbar .link { color: inherit; opacity: 0.9; }
+    .spacer { flex: 1; }
+    .content { padding: 16px; max-width: 1100px; margin: 0 auto; }
+    .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+    .card { background: var(--card-background-color); border-radius: var(--ha-card-border-radius, 12px);
+      box-shadow: var(--ha-card-box-shadow, 0 1px 3px rgba(0, 0, 0, 0.2)); padding: 16px; margin-bottom: 16px;
+      border: var(--ha-card-border-width, 0) solid var(--divider-color); }
+    button.card.patient { text-align: left; cursor: pointer; font: inherit; color: inherit; width: 100%; }
+    h2 { font-weight: 400; } h3 { margin: 0 0 8px; font-size: 16px; font-weight: 500; }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; }
+    .dose { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--divider-color); }
+    .dose:first-of-type { border-top: 0; }
+    .time { width: 76px; font-weight: 500; }
+    .meds { flex: 1; }
+    .muted { color: var(--secondary-text-color); } .small { font-size: 13px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+    .chip { font-size: 12px; padding: 2px 10px; border-radius: 12px; background: var(--secondary-background-color); }
+    .chip.given { background: color-mix(in srgb, var(--success-color, #4caf50) 25%, transparent); }
+    .chip.due, .chip.nag { background: color-mix(in srgb, var(--warning-color, #ff9800) 30%, transparent); }
+    .chip.missed { background: color-mix(in srgb, var(--error-color, #f44336) 25%, transparent); }
+    .chip.upcoming, .chip.notice, .chip.travel { background: color-mix(in srgb, var(--info-color, #2196f3) 20%, transparent); }
+    .tabs { display: flex; gap: 4px; overflow-x: auto; margin-bottom: 16px; border-bottom: 1px solid var(--divider-color); }
+    .tab { background: none; border: 0; border-bottom: 2px solid transparent; padding: 10px 14px; cursor: pointer;
+      color: var(--secondary-text-color); font: inherit; }
+    .tab.active { color: var(--primary-color); border-bottom-color: var(--primary-color); }
+    button { background: var(--primary-color); color: var(--text-primary-color, #fff); border: 0; border-radius: 8px;
+      padding: 8px 14px; cursor: pointer; font: inherit; font-size: 14px; }
+    button.flat { background: none; color: var(--primary-color); padding: 6px 8px; }
+    button.flat.danger { color: var(--error-color, #f44336); }
+    button.icon { background: none; color: inherit; font-size: 20px; padding: 4px 8px; }
+    button:disabled { opacity: 0.5; cursor: default; }
+    .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+    .editor { border-top: 1px solid var(--divider-color); margin-top: 12px; padding-top: 12px; }
+    .error { color: var(--error-color, #f44336); margin-top: 8px; }
+    .empty { text-align: center; padding: 48px 16px; color: var(--secondary-text-color); }
+    select { padding: 6px; border-radius: 6px; background: var(--card-background-color); color: var(--primary-text-color); }
+  `,f([P({attribute:!1})],y.prototype,"hass",2),f([P({type:Boolean})],y.prototype,"narrow",2),f([P({attribute:!1})],y.prototype,"panel",2),f([g()],y.prototype,"patients",2),f([g()],y.prototype,"detail",2),f([g()],y.prototype,"tab",2),f([g()],y.prototype,"editing",2),f([g()],y.prototype,"form",2),f([g()],y.prototype,"alertsForm",2),f([g()],y.prototype,"petForm",2),f([g()],y.prototype,"error",2),f([g()],y.prototype,"busy",2),y=f([kt("household-pill-watch-panel")],y);export{y as HouseholdPillWatchPanel};

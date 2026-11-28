@@ -7,4 +7,9 @@ cd "$(dirname "$0")/.."
 .venv/bin/black --check custom_components/
 .venv/bin/pytest -q            # root pytest.ini -> tests/ only, as CI runs it
 .venv-ha/bin/pytest -q tests_ha -p no:cacheprovider
+bundle=custom_components/household_pill_watch/frontend/household-pill-watch-panel.js
+before=$(sha256sum "$bundle")
+(cd frontend-src && npm run typecheck --silent && npm run build --silent)
+[ "$before" = "$(sha256sum "$bundle")" ] || { echo "frontend bundle was stale: rebuilt it, review and commit"; exit 1; }
+(cd frontend-src && npx web-test-runner)
 echo "ci-local: all checks passed"

@@ -41,3 +41,21 @@ jobs:
           python-version: "3.13"
       - run: pip install -r requirements_test_ha.txt
       - run: pytest tests_ha
+
+  frontend:
+    # Panel: typecheck, rebuild and require the committed bundle to match the
+    # source, then run the UI tests in headless Chrome.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend-src
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: git diff --exit-code -- ../custom_components/household_pill_watch/frontend/
+      - run: CHROMIUM_PATH=$(command -v google-chrome) npm test
