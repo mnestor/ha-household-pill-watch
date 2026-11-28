@@ -35,7 +35,19 @@ function doseStatus(state, now) {
 
 class HouseholdPillWatchPanel extends HTMLElement {
   set hass(hass) {
+    const first = !this._hass;
     this._hass = hass;
+    if (first && hass.user?.is_admin) this._loadSettings();
+    if (!this._editing) this._render();
+  }
+
+  async _loadSettings() {
+    try {
+      const list = await this._hass.callWS({ type: `${DOMAIN}/settings/get` });
+      this._settings = Object.fromEntries(list.map((p) => [p.patient, p]));
+    } catch (err) {
+      this._settings = {};
+    }
     this._render();
   }
 
@@ -138,6 +150,9 @@ class HouseholdPillWatchPanel extends HTMLElement {
         .section { margin-top: 12px; font-size: 13px; color: var(--secondary-text-color);
                    text-transform: uppercase; letter-spacing: .05em; }
         .empty { color: var(--secondary-text-color); padding: 8px 0; }
+        details.settings summary { cursor: pointer; }
+        details.settings select[multiple] { min-width: 160px; min-height: 64px; }
+        .msg { color: var(--secondary-text-color); font-size: 13px; }
       </style>
       <header>
         <h1>Pill Watch</h1>
@@ -186,13 +201,64 @@ class HouseholdPillWatchPanel extends HTMLElement {
         ${refill ? `<button class="flat" data-press="${refill.entity_id}">Refill</button>` : ""}</div>`;
     }).join("");
 
+    const settings = this._settingsBlock(p);
     return `<div class="card">
       <h2>${esc(p.name)}</h2>
       <div class="meta">${meta}</div>
       <div class="section">Today</div>${doses}
       ${controls.length ? `<div class="section">Controls</div>${controls.join("")}` : ""}
       ${supplies ? `<div class="section">Supplies</div>${supplies}` : ""}
+      ${settings}
     </div>`;
+  }
+
+  // Admin-only: this project's settings (alerts, travel, pet care).
+  _settingsBlock(p) {
+    const info = (this._settings || {})[p.name];
+    if (!this._hass.user?.is_admin || !info) return "";
+    const s = info.settings;
+    const ids = (domain) => Object.keys(this._hass.states).filter((e) => e.startsWith(`${domain}.`));
+    const multi = (name, domain, chosen) => `<select multiple data-field="${name}">${ids(domain)
+      .map((e) => `<option value="${esc(e)}" ${chosen.includes(e) ? "selected" : ""}>${esc(this._hass.states[e].attributes.friendly_name || e)}</option>`)
+      .join("")}</select>`;
+    const pet = info.patient_type !== "person";
+    return `<details class="settings" data-entry="${esc(info.entry_id)}">
+      <summary class="section">Settings</summary>
+      <div class="row"><span>Delivery</span><select data-field="delivery">${["off", "shadow", "live"]
+        .map((o) => `<option ${o === s.delivery ? "selected" : ""}>${o}</option>`).join("")}</select></div>
+      <div class="row"><span>Critical alerts</span><input type="checkbox" data-field="critical" ${s.critical ? "checked" : ""}></div>
+      <div class="row"><span>Travel distance (mi)</span><input type="number" min="5" max="2000" step="5" data-field="travel_miles" value="${esc(s.travel_miles)}"></div>
+      <div class="row"><span>Alert zones</span>${multi("alert_zones", "zone", s.alert_zones)}</div>
+      ${pet ? `<div class="row"><span>Caretakers</span>${multi("caretakers", "person", s.caretakers)}</div>
+      <div class="row"><span>Travels with</span><select data-field="travels_with"><option value="">-</option>${ids("person")
+        .map((e) => `<option value="${esc(e)}" ${e === s.travels_with ? "selected" : ""}>${esc(this._hass.states[e].attributes.friendly_name || e)}</option>`).join("")}</select></div>` : ""}
+      <div class="row"><span class="msg"></span><button data-save="${esc(info.entry_id)}">Save</button></div>
+    </details>`;
+  }
+
+  async _saveSettings(entryId) {
+    const box = this.shadowRoot.querySelector(`details[data-entry="${entryId}"]`);
+    const field = (n) => box.querySelector(`[data-field="${n}"]`);
+    const selected = (n) => (field(n) ? [...field(n).selectedOptions].map((o) => o.value) : undefined);
+    const settings = {
+      delivery: field("delivery").value,
+      critical: field("critical").checked,
+      travel_miles: Number(field("travel_miles").value),
+      alert_zones: selected("alert_zones"),
+    };
+    if (field("caretakers")) {
+      settings.caretakers = selected("caretakers");
+      settings.travels_with = field("travels_with").value || null;
+    }
+    const msg = box.querySelector(".msg");
+    try {
+      await this._hass.callWS({ type: `${DOMAIN}/settings/update`, entry_id: entryId, settings });
+      msg.textContent = "Saved";
+      this._editing = false;
+      await this._loadSettings();
+    } catch (err) {
+      msg.textContent = err?.message || "Could not save";
+    }
   }
 
   _doseRow(p, d, now) {
@@ -213,8 +279,13 @@ class HouseholdPillWatchPanel extends HTMLElement {
   }
 
   _onClick(ev) {
+    if (ev.target.closest("details.settings")) this._editing = true;
     const el = ev.target.closest("button");
     if (!el) return;
+    if (el.dataset.save) {
+      this._saveSettings(el.dataset.save);
+      return;
+    }
     const hass = this._hass;
     if (el.dataset.on) hass.callService("switch", "turn_on", { entity_id: el.dataset.on });
     else if (el.dataset.off) hass.callService("switch", "turn_off", { entity_id: el.dataset.off });
@@ -225,6 +296,10 @@ class HouseholdPillWatchPanel extends HTMLElement {
 
   _onChange(ev) {
     const el = ev.target;
+    if (el.dataset?.field) {
+      this._editing = true;
+      return;
+    }
     if (el.dataset?.select) {
       this._hass.callService("select", "select_option", {
         entity_id: el.dataset.select, option: el.value,

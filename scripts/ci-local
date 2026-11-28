@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Run every check CI runs, before pushing. Uses .venv (light deps, like the
+# lint/pytest jobs) and .venv-ha (real Home Assistant, like the pytest-ha job).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+.venv/bin/ruff check custom_components/
+.venv/bin/black --check custom_components/
+.venv/bin/pytest -q            # root pytest.ini -> tests/ only, as CI runs it
+.venv-ha/bin/pytest -q tests_ha -p no:cacheprovider
+echo "ci-local: all checks passed"

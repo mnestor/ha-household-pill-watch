@@ -1,0 +1,3 @@
+# Real-HA tests (tests_ha/). Pinned to the versions the suite is run with.
+pytest-homeassistant-custom-component==0.13.316
+home-assistant-frontend==20260128.6

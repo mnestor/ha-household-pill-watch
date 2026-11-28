@@ -13,6 +13,7 @@ import logging
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import Event, HomeAssistant, State, callback
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_track_state_change_event
@@ -22,6 +23,7 @@ from homeassistant.util import slugify
 
 from .alerts import DATA_ALERTS, PatientAlerts
 from .panel import async_register_panel, async_unregister_panel
+from .websocket import async_register as websocket_register
 from .clock_runtime import DATA_CLOCKS, async_notify_zone_change
 from .const import (
     CONF_DOSES,
@@ -39,6 +41,7 @@ from .patient_clock import TIME_ZONE_ATTR, PatientClock, pick_geocoded_entity
 from .pet_runtime import DATA_CLOCK_REFRESH, caretaker_phone, get_whereabouts
 
 _LOGGER = logging.getLogger(__name__)
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 _CLOCK_STORE_VERSION = 1
 
 PLATFORMS: list[Platform] = [
@@ -50,6 +53,12 @@ PLATFORMS: list[Platform] = [
     Platform.CALENDAR,
     Platform.SELECT,
 ]
+
+
+async def async_setup(hass: HomeAssistant, config: dict) -> bool:
+    """Register the websocket API used by the panel's Settings area."""
+    websocket_register(hass)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

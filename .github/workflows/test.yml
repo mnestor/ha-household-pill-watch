@@ -29,3 +29,15 @@ jobs:
           python-version: "3.13"
       - run: pip install -r requirements_test.txt
       - run: pytest -v
+
+  pytest-ha:
+    # Real Home Assistant tests for this project's features (config flow,
+    # alerts, travel, watch, pets, panel, settings API).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements_test_ha.txt
+      - run: pytest tests_ha
