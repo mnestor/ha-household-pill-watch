@@ -1,9 +1,10 @@
-"""Sidebar panel (fork): "Pill Watch", for every household member.
+"""Sidebar panel: "Pill Watch", for every household member.
 
-A plain web component served from this integration. It reads the integration's
-entities straight from the frontend's `hass` object and calls its services, so
-there is no websocket API behind it; all time logic stays in Python (dose
-switches expose scheduled_at / deadline_at / missed).
+A web component served from this integration. It shows live state from the
+frontend's `hass` object, calls services to mark doses, and manages doses,
+supplies, medications and settings through the websocket API (websocket.py).
+All time logic stays in Python (dose switches expose scheduled_at /
+deadline_at / missed).
 """
 
 from __future__ import annotations
@@ -15,13 +16,12 @@ from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import HomeAssistant
 
-from .const import DOMAIN
+from .const import DOMAIN, PANEL_URL
 
-PANEL_URL = "household-pill-watch"
 PANEL_ELEMENT = "household-pill-watch-panel"
 STATIC_URL = f"/{DOMAIN}_static"
 _FRONTEND = Path(__file__).parent / "frontend"
-_USERS = f"{DOMAIN}_panel_users"
+_REGISTERED = f"{DOMAIN}_panel_registered"
 _STATIC_DONE = f"{DOMAIN}_panel_static"
 
 
@@ -30,12 +30,15 @@ def _version() -> str:
     return str(manifest.get("version", "0"))
 
 
-async def async_register_panel(hass: HomeAssistant, entry_id: str) -> None:
-    """Register the panel when the first patient loads."""
-    users: set[str] = hass.data.setdefault(_USERS, set())
-    users.add(entry_id)
-    if len(users) > 1:
+async def async_register_panel(hass: HomeAssistant) -> None:
+    """Register the panel once, when the first patient loads.
+
+    It stays registered while patients reload: every save reloads its entry,
+    and removing the panel even for a moment makes the browser leave it for
+    the default dashboard. It goes only when the last patient is deleted."""
+    if hass.data.get(_REGISTERED):
         return
+    hass.data[_REGISTERED] = True
     if not hass.data.get(_STATIC_DONE):
         # Static paths cannot be unregistered, so register them once per run.
         await hass.http.async_register_static_paths(
@@ -55,9 +58,10 @@ async def async_register_panel(hass: HomeAssistant, entry_id: str) -> None:
     )
 
 
-def async_unregister_panel(hass: HomeAssistant, entry_id: str) -> None:
-    """Remove the panel when the last patient unloads."""
-    users: set[str] = hass.data.get(_USERS, set())
-    users.discard(entry_id)
-    if not users:
-        frontend.async_remove_panel(hass, PANEL_URL)
+def async_remove_panel_if_unused(hass: HomeAssistant) -> None:
+    """Remove the panel once no patient is left (called when one is deleted)."""
+    if hass.config_entries.async_entries(DOMAIN) or not hass.data.pop(
+        _REGISTERED, None
+    ):
+        return
+    frontend.async_remove_panel(hass, PANEL_URL)

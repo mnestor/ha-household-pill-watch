@@ -13,10 +13,13 @@ from homeassistant.util import slugify
 
 from .const import (
     CONF_ASK_UNITS,
+    CONF_DOSES,
     CONF_MEDS,
     CONF_PAUSE_SWITCHES,
+    CONF_PLAN_VIEW,
     CONF_SCHEDULE_TYPE,
     CONF_SKIP_BUTTONS,
+    CONF_STREAK,
     CONF_SUPPLY_MED,
     CONF_TIME,
     DOMAIN,
@@ -94,3 +97,27 @@ def prune_supply_entities(
     _remove(
         hass, [("number", f"{eid}_supply_{slug}"), ("button", f"{eid}_refill_{slug}")]
     )
+
+
+def prune_feature_entities(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    old: dict[str, Any],
+    new: dict[str, Any],
+) -> None:
+    """Remove the entities of an optional feature that was just turned off, so
+    they do not linger as unavailable. Turning pause switches off also resumes
+    every dose (dose switches ignore a paused flag while the option is off);
+    the streak's history store stays, so turning it back on resumes it."""
+    eid = entry.entry_id
+    targets: list[tuple[str, str]] = []
+    if old.get(CONF_PLAN_VIEW) and not new.get(CONF_PLAN_VIEW):
+        targets += [("number", f"{eid}_planoffset"), ("sensor", f"{eid}_plan")]
+    if old.get(CONF_STREAK) and not new.get(CONF_STREAK):
+        targets.append(("sensor", f"{eid}_streak"))
+    if old.get(CONF_PAUSE_SWITCHES) and not new.get(CONF_PAUSE_SWITCHES):
+        targets += [
+            ("switch", f"{eid}_pause_{_slug(dose)}")
+            for dose in old.get(CONF_DOSES) or []
+        ]
+    _remove(hass, targets)

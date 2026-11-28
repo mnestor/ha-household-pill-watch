@@ -13,12 +13,10 @@ from homeassistant.helpers import (
     entity_registry as er,
     selector,
 )
-from homeassistant.util import slugify
 
 from .patient_clock import phone_devices_for_person
 from .const import (
     CONF_DOSES,
-    CONF_MEDS,
     CONF_NAG_INTERVAL,
     CONF_NAG_MINUTES,
     CONF_NOTIFY,
@@ -26,21 +24,12 @@ from .const import (
     CONF_PERSON,
     CONF_PHONE_DEVICE,
     CONF_PATIENT_TYPE,
-    CONF_PAUSE_SWITCHES,
-    CONF_PLAN_VIEW,
-    CONF_STREAK,
     CONF_RESET_TIME,
-    CONF_SKIP_BUTTONS,
-    CONF_TIME,
     CONF_TIME_FORMAT,
     DEFAULT_NAG_INTERVAL,
     DEFAULT_NAG_MINUTES,
     DEFAULT_PATIENT_TYPE,
     DEFAULT_RESET_TIME,
-    DEFAULT_PAUSE_SWITCHES,
-    DEFAULT_STREAK,
-    DEFAULT_PLAN_VIEW,
-    DEFAULT_SKIP_BUTTONS,
     DEFAULT_TIME_FORMAT,
     DOMAIN,
 )
@@ -71,32 +60,6 @@ def _type_selector() -> selector.SelectSelector:
                 {"value": "other", "label": "Other"},
             ],
             mode=selector.SelectSelectorMode.DROPDOWN,
-        )
-    )
-
-
-def _time_format_selector() -> selector.SelectSelector:
-    """12-hour vs 24-hour display for dose times in entity names."""
-    return selector.SelectSelector(
-        selector.SelectSelectorConfig(
-            options=[
-                {"value": "12h", "label": "12-hour (2:00 PM)"},
-                {"value": "24h", "label": "24-hour (14:00)"},
-            ],
-            mode=selector.SelectSelectorMode.DROPDOWN,
-        )
-    )
-
-
-def _minutes_selector(low: int, high: int) -> selector.NumberSelector:
-    """A minutes number box in steps of 5."""
-    return selector.NumberSelector(
-        selector.NumberSelectorConfig(
-            min=low,
-            max=high,
-            step=5,
-            mode=selector.NumberSelectorMode.BOX,
-            unit_of_measurement="min",
         )
     )
 
@@ -222,9 +185,9 @@ class MedicationReminderOptionsFlow(config_entries.OptionsFlow):
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.ConfigFlowResult:
-        """What only an admin sets up. Doses, supplies, medications, alerts and
-        pet care are managed in the Pill Watch sidebar panel."""
-        return self.async_show_menu(step_id="init", menu_options=["link", "settings"])
+        """Person and phone is all that is set up here; everything else is
+        managed in the Pill Watch sidebar panel."""
+        return await self.async_step_link()
 
     async def async_step_link(
         self, user_input: dict[str, Any] | None = None
@@ -282,122 +245,3 @@ class MedicationReminderOptionsFlow(config_entries.OptionsFlow):
             options[CONF_PERSON] = person
             options[CONF_PHONE_DEVICE] = phone
         return self.async_create_entry(title="", data=options)
-
-    async def async_step_settings(
-        self, user_input: dict[str, Any] | None = None
-    ) -> config_entries.ConfigFlowResult:
-        """Patient type, notify target, reset time, nag window, and time format."""
-        if user_input is not None:
-            options = dict(self._entry.options)
-            options[CONF_PATIENT_TYPE] = user_input[CONF_PATIENT_TYPE]
-            options[CONF_NOTIFY] = str(user_input[CONF_NOTIFY]).removeprefix("notify.")
-            options[CONF_RESET_TIME] = str(user_input[CONF_RESET_TIME])
-            options[CONF_NAG_MINUTES] = int(user_input[CONF_NAG_MINUTES])
-            options[CONF_NAG_INTERVAL] = int(user_input[CONF_NAG_INTERVAL])
-            options[CONF_TIME_FORMAT] = user_input[CONF_TIME_FORMAT]
-            options[CONF_SKIP_BUTTONS] = bool(user_input.get(CONF_SKIP_BUTTONS, False))
-            options[CONF_PLAN_VIEW] = bool(user_input.get(CONF_PLAN_VIEW, False))
-            options[CONF_PAUSE_SWITCHES] = bool(
-                user_input.get(CONF_PAUSE_SWITCHES, False)
-            )
-            options[CONF_STREAK] = bool(user_input.get(CONF_STREAK, False))
-            # Turning the plan view off removes its entities so they do not linger.
-            if self._entry.options.get(CONF_PLAN_VIEW) and not options[CONF_PLAN_VIEW]:
-                self._prune_plan_entities()
-            # Turning pause toggles off removes them (and resumes every dose, since
-            # the dose switches ignore a restored paused flag with the option off).
-            if (
-                self._entry.options.get(CONF_PAUSE_SWITCHES)
-                and not options[CONF_PAUSE_SWITCHES]
-            ):
-                self._prune_pause_entities()
-            # Turning the streak off removes its sensor (the history store stays,
-            # so re-enabling later resumes from where it left off).
-            if self._entry.options.get(CONF_STREAK) and not options[CONF_STREAK]:
-                self._prune_streak_entities()
-            return self.async_create_entry(title="", data=options)
-        opts = self._entry.options
-        schema = vol.Schema(
-            {
-                vol.Required(
-                    CONF_PATIENT_TYPE,
-                    default=opts.get(CONF_PATIENT_TYPE, DEFAULT_PATIENT_TYPE),
-                ): _type_selector(),
-                vol.Required(
-                    CONF_NOTIFY, default=opts.get(CONF_NOTIFY, "")
-                ): _notify_selector(self.hass),
-                vol.Required(
-                    CONF_TIME_FORMAT,
-                    default=opts.get(CONF_TIME_FORMAT, DEFAULT_TIME_FORMAT),
-                ): _time_format_selector(),
-                vol.Required(
-                    CONF_RESET_TIME,
-                    default=opts.get(CONF_RESET_TIME, DEFAULT_RESET_TIME),
-                ): selector.TimeSelector(),
-                vol.Required(
-                    CONF_NAG_MINUTES,
-                    default=opts.get(CONF_NAG_MINUTES, DEFAULT_NAG_MINUTES),
-                ): _minutes_selector(
-                    5, 720
-                ),  # fork: window up to 12 hours
-                vol.Required(
-                    CONF_NAG_INTERVAL,
-                    default=opts.get(CONF_NAG_INTERVAL, DEFAULT_NAG_INTERVAL),
-                ): _minutes_selector(5, 120),
-                vol.Optional(
-                    CONF_SKIP_BUTTONS,
-                    default=bool(opts.get(CONF_SKIP_BUTTONS, DEFAULT_SKIP_BUTTONS)),
-                ): selector.BooleanSelector(),
-                vol.Optional(
-                    CONF_PLAN_VIEW,
-                    default=bool(opts.get(CONF_PLAN_VIEW, DEFAULT_PLAN_VIEW)),
-                ): selector.BooleanSelector(),
-                vol.Optional(
-                    CONF_PAUSE_SWITCHES,
-                    default=bool(opts.get(CONF_PAUSE_SWITCHES, DEFAULT_PAUSE_SWITCHES)),
-                ): selector.BooleanSelector(),
-                vol.Optional(
-                    CONF_STREAK,
-                    default=bool(opts.get(CONF_STREAK, DEFAULT_STREAK)),
-                ): selector.BooleanSelector(),
-            }
-        )
-        return self.async_show_form(step_id="settings", data_schema=schema)
-
-    def _prune_streak_entities(self) -> None:
-        """Remove the adherence-streak sensor when the option is turned off, so it
-        does not linger as unavailable."""
-        eid = self._entry.entry_id
-        registry = er.async_get(self.hass)
-        entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{eid}_streak")
-        if entity_id:
-            registry.async_remove(entity_id)
-
-    def _prune_plan_entities(self) -> None:
-        """Remove the pill-box plan entities (offset number + plan sensor) when
-        the plan view is turned off, so they do not linger as unavailable."""
-        eid = self._entry.entry_id
-        registry = er.async_get(self.hass)
-        for domain, unique_id in (
-            ("number", f"{eid}_planoffset"),
-            ("sensor", f"{eid}_plan"),
-        ):
-            entity_id = registry.async_get_entity_id(domain, DOMAIN, unique_id)
-            if entity_id:
-                registry.async_remove(entity_id)
-
-    def _prune_pause_entities(self) -> None:
-        """Remove every dose's pause switch when the pause-switches option is
-        turned off, so none linger as unavailable. The dose switches keep their
-        state; their paused flag is ignored while the option is off."""
-        eid = self._entry.entry_id
-        registry = er.async_get(self.hass)
-        for dose in self._entry.options.get(CONF_DOSES, []):
-            time = str(dose.get(CONF_TIME, ""))[:5]
-            meds = str(dose.get(CONF_MEDS, ""))
-            slug = slugify(time + "_" + meds)
-            entity_id = registry.async_get_entity_id(
-                "switch", DOMAIN, f"{eid}_pause_{slug}"
-            )
-            if entity_id:
-                registry.async_remove(entity_id)

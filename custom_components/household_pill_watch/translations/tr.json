@@ -22,36 +22,6 @@
     }
   },
   "options": {
-    "step": {
-      "init": {
-        "title": "İlaçları yönet",
-        "menu_options": {
-          "settings": "Hatırlatma ayarları"
-        }
-      },
-      "settings": {
-        "title": "Hatırlatma ayarları",
-        "description": "Hasta türü, kime bildirileceği, saat gösterimi, dozların gün için ne zaman sıfırlanacağı ve hatırlatmaların ne sıklıkla yineleneceği.",
-        "data": {
-          "patient_type": "Hasta türü",
-          "notify": "Bildirim hedefi (kişi veya grup)",
-          "time_format": "Saat biçimi",
-          "reset_time": "Günlük sıfırlama saati",
-          "nag_minutes": "Yineleme süresi (dozdan sonraki dakika)",
-          "nag_interval": "Yineleme aralığı (dakika)",
-          "skip_buttons": "Kısmi doz atlama düğmeleri",
-          "plan_view": "İlaç kutusu plan görünümü",
-          "pause_switches": "Duraklatma anahtarları",
-          "streak": "Tedaviye uyum serisi"
-        },
-        "data_description": {
-          "nag_interval": "5'in katı kullanın; hatırlatmalar 5 dakikada bir değerlendirilir, bu yüzden diğer değerler daha düzensiz yinelenir.",
-          "skip_buttons": "İki veya daha fazla ilacı bir arada içeren dozlar için, her ilaca dozu verildi olarak işaretleyip yalnızca o ilacı atlayan bir düğme ekler (o ilacın stoku düşülmez). Varsayılan olarak kapalıdır; bir arada verilen dozdaki bir ilaç bazen eksikse açın.",
-          "plan_view": "İlaç kutusunu doldurmak için isteğe bağlı günlük bir plan ekler: bir plan sensörü ve günler arasında gezinmek için bir gün kaydırma sayısı (0 = bugün). Hazır panolar bunu, her günün ilaçlarını ve her saat dilimindeki miktarlarını gösteren bir tablo olarak sunar. Varsayılan olarak kapalıdır.",
-          "pause_switches": "Takvimli her doza bir duraklatma anahtarı ekler. Doktor ilacı geçici olarak kestiğinde veya ilaç mevsimlik olduğunda olduğu gibi, ilacı siz tekrar kapatana kadar askıya almak için açın: hatırlatma yapılmaz, kaçırıldı olarak işaretlenmez ve stok düşülmez. Yalnızca bir gün süren bugün atla seçeneğinin aksine günler boyunca duraklatılmış kalır. Varsayılan olarak kapalıdır.",
-          "streak": "Takvimdeki her dozun alındığı ardışık günleri, en uzun seriyi, son kaçırılan günü ve son 30 gündeki uyum yüzdesini izleyen, hastaya özel bir sensör ekler. Atlanan bir doz seriyi bozmaz ama yüzdeyi düşürür; kaçırılan bir doz seriyi bozar. Varsayılan olarak kapalıdır. Geçmiş serileri gösterebilmek için günlük küçük bir geçmiş tutar."
-        }
-      }
-    }
+    "step": {}
   }
 }

@@ -22,36 +22,6 @@
     }
   },
   "options": {
-    "step": {
-      "init": {
-        "title": "Hantera läkemedel",
-        "menu_options": {
-          "settings": "Påminnelseinställningar"
-        }
-      },
-      "settings": {
-        "title": "Påminnelseinställningar",
-        "description": "Ange patienttyp, vem som ska få påminnelser, tidsformat, tidpunkt för daglig återställning av dosstatus och hur påminnelser ska upprepas.",
-        "data": {
-          "patient_type": "Patienttyp",
-          "notify": "Mottagare av påminnelser (person eller grupp)",
-          "time_format": "Tidsformat",
-          "reset_time": "Tid för daglig återställning",
-          "nag_minutes": "Påminnelseperiod (minuter efter dos)",
-          "nag_interval": "Intervall för upprepade påminnelser (minuter)",
-          "skip_buttons": "Knappar för att hoppa över enstaka läkemedel",
-          "plan_view": "Doseringsplan för dosett",
-          "pause_switches": "Reglage för att pausa doser",
-          "streak": "Dagar i följd med tagna doser"
-        },
-        "data_description": {
-          "nag_interval": "Använd ett tal som är delbart med 5. Påminnelser kontrolleras var femte minut, så andra värden ger ojämna intervall mellan upprepningarna.",
-          "skip_buttons": "För doser som innehåller minst två läkemedel läggs en knapp till för varje läkemedel. Knappen markerar dosen som given men hoppar över det aktuella läkemedlet, så dess förråd inte minskar. Avaktiverat som standard. Aktivera om ett läkemedel i en kombinerad dos ibland behöver hoppas över.",
-          "plan_view": "Lägg till en valfri dagsplan för att fylla en dosett: en plansensor och ett numeriskt värde för att bläddra mellan dagar (0 = i dag). De medföljande kontrollpanelerna visar en tabell över dagens läkemedel och mängder för varje doseringstid. Avaktiverat som standard.",
-          "pause_switches": "Lägg till ett pausreglage för varje schemalagd dos. Aktivera det för att pausa doseringen tills du stänger av reglaget igen, t.ex. vid ett tillfälligt uppehåll enligt läkarens ordination eller för säsongsmedicinering. Inga påminnelser skickas, dosen markeras inte som missad och förrådet minskar inte. Pausen gäller över flera dagar, till skillnad från att hoppa över dagens dos. Avaktiverat som standard.",
-          "streak": "Lägg till en sensor per patient som följer hur många dagar i följd alla schemalagda doser har tagits. Den visar även den längsta sammanhängande perioden, senaste dagen med en missad dos och följsamhet i procent under de senaste 30 dagarna. En dos som hoppats över bryter inte perioden men sänker procenttalet; en missad dos bryter perioden. Avaktiverat som standard. En kort daglig historik sparas så att tidigare perioder kan visas."
-        }
-      }
-    }
+    "step": {}
   }
 }

@@ -22,36 +22,6 @@
     }
   },
   "options": {
-    "step": {
-      "init": {
-        "title": "Medikamente verwalten",
-        "menu_options": {
-          "settings": "Erinnerungseinstellungen"
-        }
-      },
-      "settings": {
-        "title": "Erinnerungseinstellungen",
-        "description": "Patiententyp, wer benachrichtigt wird, Zeitanzeige, wann die Dosen für den Tag zurückgesetzt werden und wie hartnäckig erinnert wird.",
-        "data": {
-          "patient_type": "Patiententyp",
-          "notify": "Benachrichtigungsziel (Person oder Gruppe)",
-          "time_format": "Zeitformat",
-          "reset_time": "Tägliche Rücksetzzeit",
-          "nag_minutes": "Erinnerungszeitraum (Minuten nach der Dosis)",
-          "nag_interval": "Erneut erinnern alle (Minuten)",
-          "skip_buttons": "Schaltflächen zum teilweisen Auslassen",
-          "plan_view": "Planansicht für Pillendose",
-          "pause_switches": "Pausenschalter",
-          "streak": "Einnahme-Serie"
-        },
-        "data_description": {
-          "nag_interval": "Verwende ein Vielfaches von 5; Erinnerungen werden in einem 5-Minuten-Takt ausgewertet, andere Werte führen zu ungleichmäßigeren Erinnerungen.",
-          "skip_buttons": "Fügt bei Dosen mit zwei oder mehr Medikamenten pro Medikament eine Schaltfläche hinzu, die die Dosis als gegeben markiert und dabei dieses eine Medikament auslässt (sein Vorrat wird nicht verringert). Standardmäßig aus; aktiviere dies, wenn ein Medikament einer gruppierten Dosis manchmal fehlt.",
-          "plan_view": "Fügt optional einen Tagesplan zum Befüllen einer Pillendose hinzu: einen Plan-Sensor und eine Zahl für den Tagesversatz (0 = heute), um durch die Tage zu blättern. Die mitgelieferten Dashboards zeigen ihn als Tabelle mit den Medikamenten und Mengen jedes Tages pro Zeitfenster. Standardmäßig aus.",
-          "pause_switches": "Fügt jeder geplanten Dosis einen Pausenschalter hinzu. Schalte ihn ein, um das Medikament auszusetzen, bis du ihn wieder ausschaltest, z. B. wenn ein Arzt es vorübergehend absetzt oder es saisonal ist: keine Erinnerungen, keine Kennzeichnung als verpasst und keine Verringerung des Vorrats. Die Pause bleibt über mehrere Tage bestehen, anders als „Heute auslassen“, das nur für einen Tag gilt. Standardmäßig aus.",
-          "streak": "Fügt pro Patient einen Sensor hinzu, der die aufeinanderfolgenden Tage zählt, an denen jede geplante Dosis eingenommen wurde, sowie die längste Serie, den letzten verpassten Tag und einen Einnahmeprozentsatz der letzten 30 Tage. Eine ausgelassene Dosis erhält die Serie, senkt aber den Prozentsatz; eine verpasste Dosis unterbricht sie. Standardmäßig aus. Es wird ein kleiner Tagesverlauf gespeichert, um vergangene Serien anzeigen zu können."
-        }
-      }
-    }
+    "step": {}
   }
 }

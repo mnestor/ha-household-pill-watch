@@ -1,9 +1,10 @@
 // Household Pill Watch: the sidebar panel.
 //
-// One place to see and manage everything after a patient is created: today's
-// doses and alerts, the schedule, supplies, medication details, alert settings
-// and pet care. The server decides who may manage whom (a user manages their
-// own patient and the pets they care for; admins manage everyone).
+// One place to see and manage everything after a person or pet is created:
+// today's doses, the schedule, supplies, medication details, alert settings,
+// pet care and (for administrators) setup. The server decides who may manage
+// whom: a user manages their own entry and the pets they care for; admins
+// manage everyone. Visual rules live in DESIGN.md at the repository root.
 import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import {
@@ -14,6 +15,7 @@ import {
   doseToForm,
   scheduleText,
   slugify,
+  splitMedications,
   statusCounts,
   supplyFormToPayload,
   typeFields,
@@ -21,8 +23,8 @@ import {
 } from "./logic.js";
 
 const API = "household_pill_watch";
-const ADD_PATIENT = "/config/integrations/integration/household_pill_watch";
-type Tab = "today" | "schedule" | "supplies" | "medications" | "alerts" | "pet";
+const CONFIGURE = "/config/integrations/integration/household_pill_watch";
+type Tab = "today" | "schedule" | "supplies" | "medications" | "alerts" | "pet" | "setup";
 type Editing = { kind: "dose" | "supply" | "medication"; key: any } | null;
 
 const LABELS: Record<string, string> = {
@@ -41,33 +43,67 @@ const LABELS: Record<string, string> = {
   max_per_day: "At most this many a day",
   anchor_date: "Start date",
   end_date: "End date",
-  supply_med: "Medication",
-  supply_units: "On hand",
-  supply_per_dose: "Per dose",
-  supply_threshold: "Warn when at or below",
-  supply_refill_to: "Refill to",
-  supply_unit: "Unit (tablets, ml...)",
-  supply_refill_add: "Refill adds instead of setting the count",
-  supply_cost: "Cost per unit (0 = don't track)",
-  supply_refills: "Refills left on the prescription (0 = don't track)",
-  dose_units: "Units used by this dose (0 = the medication's usual amount)",
+  dose_units: "Units used by this dose",
   ask_units: "Ask for the amount each time",
+  supply_med: "Medication",
+  supply_units: "On hand now",
+  supply_per_dose: "Used per dose",
+  supply_threshold: "Warn when at or below",
+  supply_refill_to: "A full supply is",
+  supply_unit: "Counted in (tablets, ml...)",
+  supply_refill_add: "A refill adds a full supply to what is left",
+  supply_cost: "Cost per unit",
+  supply_refills: "Refills left on the prescription",
   full_name: "Full name",
   strength: "Strength",
   brand: "Brand",
   prescribed_for: "Prescribed for",
   dosage: "Dosage instructions",
-  delivery: "Delivery",
-  critical: "Critical alerts (break through silent mode)",
-  nag_minutes: "Latest-dose window (minutes)",
-  nag_interval: "Minutes between reminders",
-  travel_miles: "Ask \"travelling?\" beyond (miles)",
-  alert_zones: "Alert zones",
-  watch_device: "Watch (Wrist Assistant)",
-  time_format: "Time format",
-  reset_time: "Daily reset",
+  delivery: "Reminders",
+  critical: "Break through silent mode",
+  watch_device: "Apple Watch (optional)",
+  alert_zones: "Reminder places",
+  travel_miles: "Ask \"Are you travelling?\" beyond (miles)",
+  nag_interval: "Remind again every (minutes)",
+  nag_minutes: "Mark as missed after (minutes)",
   caretakers: "Caretakers",
   travels_with: "Travels with",
+  patient_type: "This is a",
+  notify: "Send reminders to",
+  skip_buttons: "Skip button for each medication",
+  plan_view: "Pill-box plan",
+  pause_switches: "Pause switch for each dose",
+  streak: "Streak counter",
+  time_format: "Time format",
+  reset_time: "New day starts at",
+};
+
+const HELPERS: Record<string, string> = {
+  dose_units: "0 uses the medication's usual amount. Use decimals like 0.5 for half a pill.",
+  ask_units: "For a dose whose amount varies. You enter the amount when you mark it.",
+  supply_cost: "0 means don't track cost.",
+  supply_refills: "Counts down by one each refill. 0 means don't track.",
+  critical: "The phone sounds even when muted or on Do Not Disturb.",
+  watch_device: "Only for sending reminders to a watch as well. Leave empty for phone only.",
+  alert_zones: "Leave empty to use Home.",
+  travel_miles: "Further than this from the last reminder place, the reminder asks whether to remind you where you are.",
+  nag_interval: "While a dose is due and unmarked.",
+  nag_minutes: "A dose not marked this long after its time is recorded as Missed, and its reminders stop.",
+  caretakers: "They get this pet's reminders: whoever is at a reminder place is reminded.",
+  travels_with: "While its Whereabouts is Travelling, the pet follows this person's time zone.",
+  patient_type: "Pets say \"Given\" instead of \"Taken\" and get a Pet care tab.",
+  notify: "The Home Assistant notify service that receives the reminders, usually the phone's.",
+  skip_buttons: "When a dose has several medications, adds a button to mark it while leaving one out.",
+  plan_view: "Adds a day-by-day view for filling a pill organiser.",
+  pause_switches: "Pauses one dose until you resume it. A paused dose sends no reminders and is not counted missed.",
+  streak: "Counts days in a row with every dose marked.",
+  reset_time: "Doses go back to not marked at this time. Keep it between the last dose of one day and the first of the next.",
+};
+
+const TARGETS: Record<string, string> = { phone: "Phone", watch: "Watch", both: "Phone and watch" };
+
+const ALERT_KINDS: Record<string, string> = {
+  nag: "Reminder", notice: "Away notice", travel: "Travelling?", missed: "Missed", clear: "Cleared",
 };
 
 const opts = (pairs: [string, string][]) => pairs.map(([value, label]) => ({ value, label }));
@@ -75,7 +111,11 @@ const DAYS = opts([
   ["mon", "Mon"], ["tue", "Tue"], ["wed", "Wed"], ["thu", "Thu"],
   ["fri", "Fri"], ["sat", "Sat"], ["sun", "Sun"],
 ]);
+const TYPES = opts([
+  ["person", "Person"], ["dog", "Dog"], ["cat", "Cat"], ["bird", "Bird"], ["rabbit", "Rabbit"], ["other", "Other pet"],
+]);
 const NUM = (min: number, max: number, step = 1) => ({ number: { min, max, step, mode: "box" } });
+const snap = (value: any) => JSON.stringify(value ?? null);
 
 @customElement("household-pill-watch-panel")
 export class HouseholdPillWatchPanel extends LitElement {
@@ -85,18 +125,24 @@ export class HouseholdPillWatchPanel extends LitElement {
 
   @state() patients: any[] | null = null;
   @state() detail: any = null;
+  @state() single = false; // exactly one person or pet: no list, no back arrow
   @state() tab: Tab = "today";
   @state() editing: Editing = null;
   @state() form: any = {};
   @state() alertsForm: any = {};
   @state() petForm: any = {};
+  @state() setupForm: any = {};
   @state() error = "";
   @state() loadFailed = false;
   @state() busy = false;
   @state() acting = ""; // the entity or item a tap is being applied to
+  @state() confirming = ""; // the inline question that is open, if any
+  @state() leaving: (() => void) | null = null; // where the user was going, held by unsaved changes
 
   private _loaded = false;
+  private _linked = false; // the ?entry= link from a notification is followed once
   private _timer?: number;
+  private _formBase = "";
 
   connectedCallback(): void {
     super.connectedCallback();
@@ -116,6 +162,34 @@ export class HouseholdPillWatchPanel extends LitElement {
     }
   }
 
+  protected updated(changed: Map<string, unknown>): void {
+    // An inline question opens with the safe answer focused.
+    if ((changed.has("confirming") && this.confirming) || (changed.has("leaving") && this.leaving)) {
+      (this.shadowRoot?.querySelector("[data-safe]") as HTMLElement | null)?.focus();
+    }
+    if (changed.has("tab")) {
+      (this.shadowRoot?.querySelector(".tab[aria-selected='true']") as HTMLElement | null)
+        ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    }
+  }
+
+  // --- words ------------------------------------------------------------------------
+
+  private get isPet(): boolean {
+    return (this.detail?.patient_type || "person") !== "person";
+  }
+
+  /** "taken" for a person, "given" for a pet. */
+  private word(patientType = this.detail?.patient_type): string {
+    return (patientType || "person") === "person" ? "taken" : "given";
+  }
+
+  private chipLabel(status: { key: string; label: string }, state: any, patientType?: string): string {
+    if (status.key === "given") return this.word(patientType) === "taken" ? "Taken" : "Given";
+    if (status.key === "upcoming" && state?.attributes?.schedule_type === "prn") return "As needed";
+    return status.label;
+  }
+
   // --- data -----------------------------------------------------------------------
 
   private ws(type: string, data: any = {}): Promise<any> {
@@ -125,45 +199,84 @@ export class HouseholdPillWatchPanel extends LitElement {
   async loadPatients(): Promise<void> {
     this.loadFailed = false;
     this.error = "";
+    let patients: any[];
     try {
-      this.patients = await this.ws("patients");
+      patients = await this.ws("patients");
     } catch (err: any) {
       // A failed load is not "you have nobody to manage": say so, offer a retry.
       this.patients = null;
       this.loadFailed = true;
       this.error = err?.message || "No reply from Home Assistant";
+      return;
     }
+    this.single = patients.length === 1;
+    this.patients = patients;
+    if (this.detail) return;
+    // With only one person or pet to manage, or arriving from a notification
+    // (?entry=<id>), go straight to that one's Today.
+    let target = this.single ? patients[0] : undefined;
+    if (!target && !this._linked) {
+      const asked = new URLSearchParams(window.location.search).get("entry");
+      target = patients.find((p) => p.entry_id === asked);
+    }
+    this._linked = true;
+    if (target) await this.openPatient(target.entry_id);
   }
 
   async openPatient(entryId: string): Promise<void> {
     this.editing = null;
     this.error = "";
+    this.confirming = "";
     this.tab = "today";
     this.acting = entryId;
     try {
       await this.reloadDetail(entryId);
     } catch (err: any) {
-      const name = (this.patients || []).find((p) => p.entry_id === entryId)?.patient || "this patient";
-      this.error = `Couldn't open ${name}: ${err?.message || String(err)}. Tap to try again.`;
+      const name = (this.patients || []).find((p) => p.entry_id === entryId)?.patient || "this entry";
+      const message = err?.message || String(err);
+      if (this.single) {
+        this.loadFailed = true; // never fall back to a one-row list
+        this.error = `Couldn't open ${name}: ${message}`;
+      } else {
+        this.error = `Couldn't open ${name}: ${message}. Tap to try again.`;
+      }
     } finally {
       this.acting = "";
     }
   }
 
   private async reloadDetail(entryId = this.detail?.entry_id): Promise<void> {
-    const detail = await this.ws("patient", { entry_id: entryId });
-    this.detail = detail;
-    this.alertsForm = { ...detail.settings, ...detail.reminder };
-    this.petForm = {
-      caretakers: detail.settings.caretakers || [],
-      travels_with: detail.settings.travels_with || "",
+    this.detail = await this.ws("patient", { entry_id: entryId });
+    this.resetForms();
+  }
+
+  private alertsBase(): any {
+    const d = this.detail;
+    const base: any = {
+      ...d.settings,
+      nag_minutes: d.reminder?.nag_minutes,
+      nag_interval: d.reminder?.nag_interval,
     };
+    delete base.caretakers; // pet care has its own tab
+    delete base.travels_with;
+    return base;
+  }
+
+  private resetForms(): void {
+    const d = this.detail;
+    this.alertsForm = this.alertsBase();
+    this.petForm = {
+      caretakers: d.settings.caretakers || [],
+      travels_with: d.settings.travels_with || "",
+    };
+    this.setupForm = { ...(d.setup || {}) };
   }
 
   private back(): void {
     this.detail = null;
     this.editing = null;
     this.error = "";
+    this.confirming = "";
     this.loadPatients();
   }
 
@@ -186,6 +299,75 @@ export class HouseholdPillWatchPanel extends LitElement {
     } finally {
       this.busy = false;
     }
+  }
+
+  // --- unsaved changes ------------------------------------------------------------------
+
+  private differs(form: any, base: any): boolean {
+    return Object.keys(form).some((k) => snap(form[k]) !== snap(base?.[k]));
+  }
+
+  private dirty(): boolean {
+    if (!this.detail) return false;
+    if (this.editing) return snap(this.form) !== this._formBase;
+    const d = this.detail;
+    if (this.tab === "alerts") return this.differs(this.alertsForm, this.alertsBase());
+    if (this.tab === "pet") {
+      return snap(this.petForm.caretakers || []) !== snap(d.settings.caretakers || [])
+        || (this.petForm.travels_with || "") !== (d.settings.travels_with || "");
+    }
+    if (this.tab === "setup") return this.differs(this.setupForm, d.setup);
+    return false;
+  }
+
+  private subject(): string {
+    if (this.editing) return `this ${this.editing.kind}`;
+    return this.tab === "alerts" ? "the alert settings" : this.tab === "pet" ? "pet care" : "setup";
+  }
+
+  /** Go somewhere else, unless unsaved changes would be lost: then ask first. */
+  private leave(next: () => void): void {
+    if (this.dirty()) {
+      this.leaving = next;
+      return;
+    }
+    this.editing = null;
+    next();
+  }
+
+  private async saveCurrent(): Promise<boolean> {
+    if (this.editing?.kind === "dose") return this.saveDose();
+    if (this.editing?.kind === "supply") return this.saveSupply();
+    if (this.editing?.kind === "medication") return this.saveMedication();
+    if (this.tab === "alerts") return this.saveAlerts();
+    if (this.tab === "pet") return this.savePetCare();
+    return this.saveSetup();
+  }
+
+  private async guardSave(): Promise<void> {
+    const next = this.leaving;
+    if (await this.saveCurrent()) {
+      this.leaving = null;
+      next?.();
+    }
+  }
+
+  private guardDiscard(): void {
+    const next = this.leaving;
+    this.leaving = null;
+    this.editing = null;
+    this.error = "";
+    this.resetForms();
+    next?.();
+  }
+
+  private showTab(key: Tab): void {
+    if (key === this.tab) return;
+    this.leave(() => {
+      this.tab = key;
+      this.error = "";
+      this.confirming = "";
+    });
   }
 
   // --- entity helpers -----------------------------------------------------------------
@@ -217,40 +399,35 @@ export class HouseholdPillWatchPanel extends LitElement {
     this.acting = "";
   }
 
-  private refill(supply: any, live: any, buttonId: string): void {
-    const now = live ? Number(live.state) : Number(supply.supply_units);
-    const to = supply.supply_refill_add ? now + Number(supply.supply_refill_to) : Number(supply.supply_refill_to);
-    const unit = supply.supply_unit ? ` ${supply.supply_unit}` : "";
-    if (!window.confirm(`Refill ${supply.supply_med}? The count goes from ${now} to ${to}${unit}.`)) return;
-    this.act("button", "press", buttonId, `${supply.supply_med} refilled to ${to}${unit}`);
-  }
-
   async remindHere(): Promise<void> {
     let name = "";
     await this.run(async () => {
       const result = await this.ws("place/add", { entry_id: this.detail.entry_id });
       name = result?.place?.name || "this spot";
     }, "");
-    if (name) this.toast(`Saved "${name}". Alerts now reach you here.`);
-  }
-
-  async removePlace(index: number, name: string): Promise<void> {
-    if (!window.confirm(`Stop alerting at ${name}?`)) return;
-    await this.run(() => this.ws("place/remove", { entry_id: this.detail.entry_id, index }), `${name} removed`);
+    if (name) this.toast(`Saved "${name}". Reminders now reach you here.`);
   }
 
   // --- editors ------------------------------------------------------------------------
 
-  editDose(index: number | null): void {
+  private open(editing: Editing, form: any): void {
     this.error = "";
-    this.editing = { kind: "dose", key: index };
-    this.form =
-      index === null
-        ? { time: "08:00", meds: [], schedule_type: "weekdays", days: DAYS.map((d) => d.value) }
-        : doseToForm(this.detail.doses[index]);
+    this.confirming = "";
+    this.editing = editing;
+    this.form = form;
+    this._formBase = snap(form);
   }
 
-  async saveDose(): Promise<void> {
+  editDose(index: number | null): void {
+    this.open(
+      { kind: "dose", key: index },
+      index === null
+        ? { time: "08:00", meds: [], schedule_type: "weekdays", days: DAYS.map((d) => d.value), dose_units: 0, ask_units: false }
+        : doseToForm(this.detail.doses[index]),
+    );
+  }
+
+  async saveDose(): Promise<boolean> {
     const msg: any = { entry_id: this.detail.entry_id, dose: doseFormToPayload(this.form) };
     if (this.editing?.key !== null && this.editing?.key !== undefined) msg.index = this.editing.key;
     const ok = await this.run(() => this.ws("dose/save", msg), "Dose saved");
@@ -258,73 +435,89 @@ export class HouseholdPillWatchPanel extends LitElement {
       this.editing = null;
       await this.reloadDetail();
     }
+    return ok;
   }
 
   async deleteDose(index: number): Promise<void> {
-    const dose = this.detail.doses[index];
-    if (!window.confirm(`Delete the ${dose.time} dose (${dose.meds})?`)) return;
-    if (await this.run(() => this.ws("dose/remove", { entry_id: this.detail.entry_id, index }), "Dose deleted")) {
-      await this.reloadDetail();
-    }
-  }
-
-  editSupply(med: string | null): void {
-    this.error = "";
-    this.editing = { kind: "supply", key: med };
-    const existing = (this.detail.supplies || []).find((s: any) => s.supply_med === med);
-    this.form = existing
-      ? { ...existing }
-      : { supply_med: "", supply_units: 30, supply_per_dose: 1, supply_threshold: 7, supply_refill_to: 30,
-          supply_cost: 0, supply_refills: 0 };
-  }
-
-  async saveSupply(): Promise<void> {
     const ok = await this.run(
-      () => this.ws("supply/save", { entry_id: this.detail.entry_id, supply: supplyFormToPayload(this.form) }),
-      "Supply saved",
-    );
+      () => this.ws("dose/remove", { entry_id: this.detail.entry_id, index }), "Dose deleted");
     if (ok) {
       this.editing = null;
       await this.reloadDetail();
     }
   }
 
+  private supplyLive(med: string): any {
+    return this.st(this.detail.entities?.supplies?.[slugify(med)]);
+  }
+
+  editSupply(med: string | null): void {
+    const existing = (this.detail.supplies || []).find((s: any) => s.supply_med === med);
+    const live = existing ? this.supplyLive(existing.supply_med) : undefined;
+    this.open(
+      { kind: "supply", key: med },
+      existing
+        // The saved number is the starting count; what is on hand now is the live one.
+        ? { supply_cost: 0, supply_refills: 0, ...existing, ...(live ? { supply_units: Number(live.state) } : {}) }
+        : { supply_med: "", supply_units: 30, supply_per_dose: 1, supply_threshold: 7, supply_refill_to: 30,
+            supply_cost: 0, supply_refills: 0 },
+    );
+  }
+
+  async saveSupply(): Promise<boolean> {
+    const payload = supplyFormToPayload(this.form);
+    const entity = this.detail.entities?.supplies?.[slugify(String(payload.supply_med || ""))];
+    const live = this.st(entity);
+    const ok = await this.run(async () => {
+      // A corrected count goes to the live counter first: saving reloads it from there.
+      if (this.editing?.key && live && Number(live.state) !== payload.supply_units) {
+        await this.hass.callService("number", "set_value", { entity_id: entity, value: payload.supply_units });
+      }
+      await this.ws("supply/save", { entry_id: this.detail.entry_id, supply: payload });
+    }, "Supply saved");
+    if (ok) {
+      this.editing = null;
+      await this.reloadDetail();
+    }
+    return ok;
+  }
+
   async deleteSupply(med: string): Promise<void> {
-    if (!window.confirm(`Stop tracking the supply of ${med}?`)) return;
-    if (await this.run(() => this.ws("supply/remove", { entry_id: this.detail.entry_id, med }), "Supply removed")) {
+    const ok = await this.run(
+      () => this.ws("supply/remove", { entry_id: this.detail.entry_id, med }), `Stopped tracking ${med}`);
+    if (ok) {
+      this.editing = null;
       await this.reloadDetail();
     }
   }
 
   editMedication(name: string | null): void {
-    this.error = "";
-    this.editing = { kind: "medication", key: name };
     const existing = (this.detail.medications || []).find((m: any) => m.med_name === name);
-    this.form = { ...(existing || {}), med_name: name ?? "" };
+    this.open({ kind: "medication", key: name }, { ...(existing || {}), med_name: name ?? "" });
   }
 
-  async saveMedication(): Promise<void> {
+  async saveMedication(): Promise<boolean> {
     const medication = { ...this.form, med_name: String(this.form.med_name || "").trim() };
     const ok = await this.run(
-      () => this.ws("medication/save", { entry_id: this.detail.entry_id, medication }),
-      "Medication saved",
-    );
+      () => this.ws("medication/save", { entry_id: this.detail.entry_id, medication }), "Medication saved");
+    if (ok) {
+      this.editing = null;
+      await this.reloadDetail();
+    }
+    return ok;
+  }
+
+  async deleteMedication(name: string, keepDetails = false): Promise<void> {
+    const ok = await this.run(
+      () => this.ws("medication/remove", { entry_id: this.detail.entry_id, name, keep_details: keepDetails }),
+      keepDetails ? `${name} stopped` : `${name} deleted`);
     if (ok) {
       this.editing = null;
       await this.reloadDetail();
     }
   }
 
-  async deleteMedication(name: string): Promise<void> {
-    if (!window.confirm(`Remove ${name} from the medication list?`)) return;
-    const ok = await this.run(
-      () => this.ws("medication/remove", { entry_id: this.detail.entry_id, name }),
-      "Medication removed",
-    );
-    if (ok) await this.reloadDetail();
-  }
-
-  async saveAlerts(): Promise<void> {
+  async saveAlerts(): Promise<boolean> {
     const f = this.alertsForm;
     const settings: any = {
       delivery: f.delivery,
@@ -333,118 +526,178 @@ export class HouseholdPillWatchPanel extends LitElement {
       alert_zones: f.alert_zones && f.alert_zones.length ? f.alert_zones : ["zone.home"],
     };
     if (f.watch_device !== undefined) settings.watch_device = f.watch_device || null;
-    const reminder = {
-      nag_minutes: Number(f.nag_minutes),
-      nag_interval: Number(f.nag_interval),
-      time_format: f.time_format,
-      reset_time: String(f.reset_time || "00:01").slice(0, 5),
-    };
-    const id = this.detail.entry_id;
-    const ok = await this.run(async () => {
-      await this.ws("settings/update", { entry_id: id, settings });
-      await this.ws("reminder/save", { entry_id: id, reminder });
-    }, "Alert settings saved");
+    const reminder = { nag_minutes: Number(f.nag_minutes), nag_interval: Number(f.nag_interval) };
+    const ok = await this.run(
+      () => this.ws("alerts/save", { entry_id: this.detail.entry_id, settings, reminder }), "Alert settings saved");
     if (ok) await this.reloadDetail();
+    return ok;
   }
 
-  async savePetCare(): Promise<void> {
+  async savePetCare(): Promise<boolean> {
     const settings = {
       caretakers: this.petForm.caretakers || [],
       travels_with: this.petForm.travels_with || null,
     };
     const ok = await this.run(
-      () => this.ws("settings/update", { entry_id: this.detail.entry_id, settings }),
-      "Pet care saved",
-    );
+      () => this.ws("settings/update", { entry_id: this.detail.entry_id, settings }), "Pet care saved");
     if (ok) await this.reloadDetail();
+    return ok;
   }
 
-  // --- render ---------------------------------------------------------------------------
+  async saveSetup(): Promise<boolean> {
+    const setup = { ...this.setupForm, reset_time: String(this.setupForm.reset_time || "00:01").slice(0, 5) };
+    const ok = await this.run(
+      () => this.ws("setup/save", { entry_id: this.detail.entry_id, setup }), "Setup saved");
+    if (ok) await this.reloadDetail();
+    return ok;
+  }
+
+  // --- render: shell --------------------------------------------------------------------
 
   render() {
     if (!this.hass) return nothing;
+    const showBack = this.detail && !this.single;
     return html`
       <div class="toolbar">
-        ${this.detail
-          ? html`<button class="icon" @click=${this.back} title="All patients" aria-label="All patients">←</button>
-              <h1>${this.detail.patient}</h1>`
-          : html`<h1>Pill Watch</h1>`}
+        <ha-menu-button .hass=${this.hass} .narrow=${this.narrow}></ha-menu-button>
+        ${showBack
+          ? html`<button class="icon" data-action="back" title="All people and pets" aria-label="All people and pets"
+              @click=${() => this.leave(() => this.back())}>←</button>`
+          : nothing}
+        <h1>${this.detail ? this.detail.patient : "Pill Watch"}</h1>
         <span class="spacer"></span>
         ${this.hass.user?.is_admin
-          ? html`<a class="link" href=${ADD_PATIENT}>Add a person or pet</a>`
+          ? html`<a class="link" href=${CONFIGURE}>Add a person or pet</a>`
           : nothing}
       </div>
       <div class="content">
         ${this.error && !this.loadFailed && !this.errorIsInline()
-          ? html`<div class="error banner" role="alert">${this.error}</div>` : nothing}
-        ${this.detail ? this.renderPatient() : this.renderOverview()}
+          ? html`<div class="strip danger" role="alert">${this.error}</div>` : nothing}
+        ${this.loadFailed || !this.detail ? this.renderOverview() : this.renderPatient()}
       </div>
     `;
   }
 
   /** Editors and the settings forms show the error beside their Save button. */
   private errorIsInline(): boolean {
-    return Boolean(this.detail) && (this.editing !== null || this.tab === "alerts" || this.tab === "pet");
+    return Boolean(this.detail)
+      && (this.editing !== null || this.tab === "alerts" || this.tab === "pet" || this.tab === "setup");
   }
 
   private inlineError() {
     return this.error ? html`<div class="error" role="alert">${this.error}</div>` : nothing;
   }
 
+  /** A question asked in place, in the row it is about. The safe answer is
+   * focused and Escape picks it. */
+  private ask(question: string, yes: string, no: string, onYes: () => Promise<any> | void, danger = false) {
+    const close = () => { this.confirming = ""; };
+    return html`<div class="confirm" role="group" aria-label=${question}
+        @keydown=${(ev: KeyboardEvent) => { if (ev.key === "Escape") close(); }}>
+      <div>${question}</div>
+      <div class="item-actions">
+        <button class=${danger ? "danger" : "primary"} data-action="confirm" ?disabled=${this.busy}
+          @click=${async () => { close(); await onYes(); }}>${yes}</button>
+        <button data-safe data-action="keep" @click=${close}>${no}</button>
+      </div>
+    </div>`;
+  }
+
+  /** Save / Cancel, or the unsaved-changes question when the user tried to leave. */
+  private formFooter(saveLabel: string, save: () => Promise<any>, cancel?: () => void) {
+    if (this.leaving) {
+      return html`${this.inlineError()}
+        <div class="confirm guard" role="group" aria-label="Unsaved changes"
+            @keydown=${(ev: KeyboardEvent) => { if (ev.key === "Escape") this.leaving = null; }}>
+          <div>You changed ${this.subject()} and haven't saved it.</div>
+          <div class="item-actions">
+            <button class="primary" data-action="guard-save" ?disabled=${this.busy}
+              @click=${() => this.guardSave()}>Save changes</button>
+            <button data-action="guard-discard" @click=${() => this.guardDiscard()}>Discard changes</button>
+            <button class="quiet" data-safe data-action="guard-keep"
+              @click=${() => { this.leaving = null; }}>Keep editing</button>
+          </div>
+        </div>`;
+    }
+    return html`${this.inlineError()}
+      <div class="item-actions form-actions">
+        <button class="primary" data-action="save" ?disabled=${this.busy} @click=${save}>${saveLabel}</button>
+        ${cancel ? html`<button class="quiet" data-action="cancel" @click=${cancel}>Cancel</button>` : nothing}
+      </div>`;
+  }
+
+  private cancelEdit = (): void => {
+    this.editing = null;
+    this.error = "";
+    this.confirming = "";
+  };
+
+  private haForm(schema: any[], data: any, onChange: (v: any) => void) {
+    return html`<ha-form .hass=${this.hass} .data=${data} .schema=${schema}
+      .computeLabel=${(s: any) => LABELS[s.name] || s.name}
+      .computeHelper=${(s: any) => HELPERS[s.name] || ""}
+      @value-changed=${(ev: any) => onChange({ ...ev.detail.value })}></ha-form>`;
+  }
+
+  // --- render: list of people and pets --------------------------------------------------
+
   private renderOverview() {
     if (this.loadFailed) {
       return html`<div class="empty" role="alert">
         <h2>Couldn't load Pill Watch</h2>
         <p>${this.error}</p>
-        <button data-action="retry" @click=${() => this.loadPatients()}>Try again</button>
+        <button class="primary" data-action="retry" @click=${() => this.loadPatients()}>Try again</button>
       </div>`;
     }
-    if (this.patients === null) return html`<div class="empty">Loading…</div>`;
+    if (this.patients === null || (this.single && !this.detail)) {
+      const name = this.single ? this.patients?.[0]?.patient : "Pill Watch";
+      return html`<div class="empty">Loading ${name}…</div>`;
+    }
     if (!this.patients.length) {
       return html`<div class="empty">
-        <h2>No patients you can manage yet</h2>
-        <p>Add a person or pet in <a href=${ADD_PATIENT}>Settings → Devices &amp; services</a>.
-          A person you are linked to (or a pet you care for) then shows up here.</p>
+        <h2>No one to manage yet</h2>
+        <p>Add a person or pet in <a href=${CONFIGURE}>Settings → Devices &amp; services</a>.
+          A person you are linked to, or a pet you care for, then shows up here.</p>
       </div>`;
     }
     const now = Date.now();
     const icons: Record<string, string> = {
       person: "🧑", dog: "🐕", cat: "🐈", bird: "🐦", rabbit: "🐇", other: "🐾",
     };
-    return html`<div class="card patient-list">
+    return html`<div class="card list">
       ${this.patients.map((p) => {
         const doses = this.todayDoses(p.entities);
         const counts = statusCounts(doses, now);
-        const alerts = this.st(p.entities?.alerts);
+        const delivery = this.st(p.entities?.alerts)?.state;
         const local = this.st(p.entities?.local_time);
-        const next = doses.find((s: any) => doseStatus(s, now).key === "upcoming");
+        const next = doses.find((s: any) => doseStatus(s, now).key === "upcoming" && s.attributes.scheduled_at);
         const nextTime = next ? wallTime(next.attributes.scheduled_at, next.attributes.time_format) : "";
+        const words: Record<string, string> = { given: this.word(p.patient_type) };
         return html`<button class="patient-row" ?disabled=${this.acting === p.entry_id}
             @click=${() => this.openPatient(p.entry_id)}>
-          <span class="avatar">${icons[p.patient_type] || icons.other}</span>
+          <span class="avatar" aria-hidden="true">${icons[p.patient_type] || icons.other}</span>
           <span class="who">
-            <strong>${p.patient}</strong>
-            <span class="muted small">${p.patient_type === "person" ? "Person" : p.patient_type}${
-              local ? html` · ${local.state}` : nothing}</span>
+            <span class="name">${p.patient}</span>
+            <span class="meta">${p.patient_type === "person" ? "Person" : p.patient_type}${
+              local ? html` · ${local.state}` : nothing}${nextTime ? html` · next ${nextTime}` : nothing}</span>
           </span>
           <span class="chips">
             ${(["missed", "due", "upcoming", "given", "skipped"] as const).map((k) =>
-              counts[k] ? html`<span class="chip ${k}">${counts[k]} ${k}</span>` : nothing,
+              counts[k] ? html`<span class="chip ${k}">${counts[k]} ${words[k] || k}</span>` : nothing,
             )}
-            ${doses.length ? nothing : html`<span class="muted small">No doses today</span>`}
+            ${doses.length ? nothing : html`<span class="meta">No doses today</span>`}
+            ${delivery === "off" ? html`<span class="chip missed">Reminders off</span>` : nothing}
+            ${delivery === "shadow" ? html`<span class="chip due">Test mode</span>` : nothing}
           </span>
-          <span class="when muted small">
-            ${nextTime ? html`<span>Next ${nextTime}</span>` : nothing}
-            ${alerts ? html`<span>Alerts ${alerts.state}</span>` : nothing}
-          </span>
-          <span class="chevron">›</span>
+          <span class="chevron" aria-hidden="true">›</span>
         </button>`;
       })}
     </div>`;
   }
 
-  private renderPatient() {
-    const d = this.detail;
+  // --- render: one person or pet --------------------------------------------------------
+
+  private tabs(): [Tab, string][] {
     const tabs: [Tab, string][] = [
       ["today", "Today"],
       ["schedule", "Schedule"],
@@ -452,115 +705,179 @@ export class HouseholdPillWatchPanel extends LitElement {
       ["medications", "Medications"],
       ["alerts", "Alerts"],
     ];
-    if (d.patient_type !== "person") tabs.push(["pet", "Pet care"]);
+    if (this.isPet) tabs.push(["pet", "Pet care"]);
+    if (this.hass.user?.is_admin) tabs.push(["setup", "Setup"]);
+    return tabs;
+  }
+
+  private tabKey(ev: KeyboardEvent): void {
+    const keys = this.tabs().map(([k]) => k);
+    const step = ev.key === "ArrowRight" ? 1 : ev.key === "ArrowLeft" ? -1 : 0;
+    if (!step) return;
+    ev.preventDefault();
+    this.showTab(keys[(keys.indexOf(this.tab) + step + keys.length) % keys.length]);
+    this.updateComplete.then(() =>
+      (this.shadowRoot?.querySelector(".tab[aria-selected='true']") as HTMLElement | null)?.focus());
+  }
+
+  private renderPatient() {
     return html`
-      <nav class="tabs">
-        ${tabs.map(([key, label]) => html`<button class=${this.tab === key ? "tab active" : "tab"}
-          @click=${() => { this.tab = key; this.editing = null; this.error = ""; }}>${label}</button>`)}
-      </nav>
-      ${this.tab === "today" ? this.renderToday() : nothing}
-      ${this.tab === "schedule" ? this.renderSchedule() : nothing}
-      ${this.tab === "supplies" ? this.renderSupplies() : nothing}
-      ${this.tab === "medications" ? this.renderMedications() : nothing}
-      ${this.tab === "alerts" ? this.renderAlerts() : nothing}
-      ${this.tab === "pet" ? this.renderPet() : nothing}
+      <div class="tabs" role="tablist" aria-label="Sections" @keydown=${(ev: KeyboardEvent) => this.tabKey(ev)}>
+        ${this.tabs().map(([key, label]) => html`<button class="tab" role="tab" id="tab-${key}"
+          aria-selected=${this.tab === key ? "true" : "false"} aria-controls="tabpanel"
+          tabindex=${this.tab === key ? 0 : -1} data-tab=${key}
+          @click=${() => this.showTab(key)}>${label}</button>`)}
+      </div>
+      <div id="tabpanel" role="tabpanel" aria-labelledby="tab-${this.tab}">
+        ${this.tab === "today" ? this.renderToday() : nothing}
+        ${this.tab === "schedule" ? this.renderSchedule() : nothing}
+        ${this.tab === "supplies" ? this.renderSupplies() : nothing}
+        ${this.tab === "medications" ? this.renderMedications() : nothing}
+        ${this.tab === "alerts" ? this.renderAlerts() : nothing}
+        ${this.tab === "pet" ? this.renderPet() : nothing}
+        ${this.tab === "setup" ? this.renderSetup() : nothing}
+      </div>
     `;
+  }
+
+  /** Whether reminders reach anyone, as a sentence. Off and test mode are a
+   * strip nobody can miss; on is one quiet line. */
+  private renderReminderState() {
+    const e = this.detail.entities || {};
+    const alerts = this.st(e.alerts);
+    const a = alerts?.attributes || {};
+    const name = this.detail.patient;
+    const toAlerts = (label: string) =>
+      html`<button data-action="open-alerts" @click=${() => this.showTab("alerts")}>${label}</button>`;
+    const local = this.st(e.local_time);
+    const zone = this.st(e.time_zone);
+    const elsewhere = local && zone && zone.state !== this.hass.config?.time_zone;
+    const clock = elsewhere
+      ? html`<div class="meta clock">${name}'s time: ${wallTime(`T${local.state}`, this.detail.setup?.time_format)}
+          (${String(zone.state).split("/").pop()!.replace(/_/g, " ")})</div>`
+      : nothing;
+    if (alerts?.state === "live") {
+      const place = a.closest_zone || "home";
+      const where = a.travelling
+        ? `Travelling, ${a.miles_from_last_zone ?? "?"} mi from ${place}`
+        : a.in_zone ? `At ${place}` : `Away from ${place}: reminders start again there`;
+      return html`<div class="state-line" role="status">Reminders are on · ${where}</div>${clock}`;
+    }
+    if (alerts?.state === "shadow") {
+      return html`<div class="strip warn" role="status">
+        <div><strong>! Reminders are in test mode.</strong> Pill Watch logs each reminder but sends nothing
+          to any phone.</div>${toAlerts("Turn reminders on")}</div>${clock}`;
+    }
+    if (alerts?.state === "off") {
+      return html`<div class="strip danger" role="alert">
+        <div><strong>! Reminders are off.</strong> Nobody is reminded about ${name}'s doses.</div>
+        ${toAlerts("Turn reminders on")}</div>${clock}`;
+    }
+    return html`<div class="strip warn" role="status">
+      <div><strong>! Can't tell if reminders are on.</strong></div>${toAlerts("Check alerts")}</div>${clock}`;
+  }
+
+  private renderDose(s: any, now: number) {
+    const e = this.detail.entities || {};
+    const status = doseStatus(s, now);
+    const asNeeded = s.attributes.schedule_type === "prn";
+    const time = asNeeded ? "" : s.attributes.scheduled_at
+      ? wallTime(s.attributes.scheduled_at, s.attributes.time_format)
+      : s.attributes.dose_time;
+    const meds = s.attributes.medications;
+    const what = time ? `${meds} (${time})` : meds;
+    const word = this.word();
+    const id = s.entity_id;
+    const busy = this.acting === id;
+    const pause = e.pause_switches?.[id];
+    const loud = status.key === "due" || status.key === "missed";
+    let actions: unknown = nothing;
+    if (this.confirming === `skip:${id}`) {
+      actions = this.ask("Skip this dose today? No more reminders for it today.", "Skip dose", "Keep dose",
+        () => this.act(API, "skip_today", id, `Skipped for today: ${what}`));
+    } else if (status.key === "given") {
+      actions = html`<div class="item-actions"><button class="quiet" data-action="undo" ?disabled=${busy}
+        aria-label="Undo ${word}: ${what}"
+        @click=${() => this.act("switch", "turn_off", id, `Marked not ${word}: ${what}`)}>Undo</button></div>`;
+    } else if (status.key === "skipped") {
+      actions = html`<div class="item-actions"><button class="quiet" data-action="unskip" ?disabled=${busy}
+        aria-label="Undo skip: ${what}"
+        @click=${() => this.act(API, "unskip_today", id, `Skip undone: ${what}`)}>Undo skip</button></div>`;
+    } else if (status.key === "paused") {
+      if (pause && this.st(pause)?.state === "on") {
+        actions = html`<div class="item-actions"><button data-action="resume" ?disabled=${this.acting === pause}
+          aria-label="Resume: ${what}"
+          @click=${() => this.act("switch", "turn_off", pause, `Resumed: ${what}`)}>Resume</button></div>`;
+      }
+    } else {
+      actions = html`<div class="item-actions">
+        <button class=${loud ? "primary grow" : "grow"} data-action="taken" ?disabled=${busy}
+          aria-label="Mark ${word}: ${what}"
+          @click=${() => this.act("switch", "turn_on", id, `Marked ${word}: ${what}`)}>Mark ${word}</button>
+        ${asNeeded ? nothing : html`<button data-action="skip" ?disabled=${busy} aria-label="Skip today: ${what}"
+          @click=${() => { this.confirming = `skip:${id}`; }}>Skip today</button>`}
+      </div>`;
+    }
+    return html`<div class="item">
+      <div class="item-what">
+        <span class="time">${time}</span>
+        <span class="chip ${status.key}">${this.chipLabel(status, s)}</span>
+        <span class="name">${meds}</span>
+      </div>
+      ${actions}
+    </div>`;
   }
 
   private renderToday() {
     const e = this.detail.entities || {};
     const now = Date.now();
     const doses = this.todayDoses(e);
-    const alerts = this.st(e.alerts);
-    const local = this.st(e.local_time);
-    const zone = this.st(e.time_zone);
+    const a = this.st(e.alerts)?.attributes || {};
     const skipNext = this.st(e.skip_next);
-    const alertTo = this.st(e.alert_to);
-    const a = alerts?.attributes || {};
-    const where = a.travelling
-      ? `Travelling, ${a.miles_from_last_zone ?? "?"} mi from home`
-      : a.in_zone ? `At ${a.closest_zone || "home"}` : `Away (closest: ${a.closest_zone || "home"})`;
+    const format = this.detail.setup?.time_format || "12h";
     return html`
+      ${this.renderReminderState()}
       <div class="card">
-        <div class="muted">${local ? `${local.state}${zone ? ` · ${zone.state}` : ""}` : ""}
-          ${alerts ? html` · Alerts ${alerts.state} · ${where}` : nothing}</div>
-        ${doses.length
-          ? doses.map((s: any) => {
-              const status = doseStatus(s, now);
-              const time = s.attributes.scheduled_at
-                ? wallTime(s.attributes.scheduled_at, s.attributes.time_format)
-                : s.attributes.dose_time;
-              return html`<div class="dose">
-                <span class="time">${time}</span>
-                <span class="meds">${s.attributes.medications}</span>
-                <span class="chip ${status.key}">${status.label}</span>
-                ${status.key === "given"
-                  ? html`<button class="flat" data-action="undo" ?disabled=${this.acting === s.entity_id}
-                      @click=${() => this.act("switch", "turn_off", s.entity_id, "Marked not taken")}>Undo</button>`
-                  : status.key === "skipped"
-                    ? html`<button class="flat" data-action="unskip" ?disabled=${this.acting === s.entity_id}
-                        @click=${() => this.act(API, "unskip_today", s.entity_id, "Skip undone")}>Undo</button>`
-                    : status.key === "paused"
-                      ? nothing
-                      : html`<button data-action="taken" ?disabled=${this.acting === s.entity_id}
-                            @click=${() => this.act("switch", "turn_on", s.entity_id, "Marked taken")}>Taken</button>
-                          <button class="flat" data-action="skip" ?disabled=${this.acting === s.entity_id}
-                            @click=${() => this.act(API, "skip_today", s.entity_id, "Skipped for today")}>Skip</button>`}
-              </div>`;
-            })
-          : html`<div class="muted">No doses today.</div>`}
+        ${doses.length ? doses.map((s: any) => this.renderDose(s, now)) : html`<div class="muted">No doses today.</div>`}
       </div>
       <div class="card">
         <h3>Controls</h3>
         ${skipNext
-          ? html`<div class="row"><span>Skip next dose${skipNext.attributes.target_dose_time
+          ? html`<div class="row"><span>Skip the next dose${skipNext.attributes.target_dose_time
               ? ` (${skipNext.attributes.target_dose_time})` : ""}</span>
-              <button class="flat" ?disabled=${this.acting === e.skip_next}
+              <button data-action="skip-next" ?disabled=${this.acting === e.skip_next}
                 @click=${() => this.act("switch", "toggle", e.skip_next,
-                  skipNext.state === "on" ? "Next dose back on" : "Next dose will be skipped")}>
-                ${skipNext.state === "on" ? "Cancel skip" : "Skip next"}</button></div>`
-          : nothing}
-        ${alertTo
-          ? html`<div class="row"><span>Alert to</span>${this.entitySelect(alertTo, e.alert_to, "Alert to")}</div>`
+                  skipNext.state === "on" ? "The next dose is back on" : "The next dose will be skipped")}>
+                ${skipNext.state === "on" ? "Don't skip it" : "Skip next"}</button></div>`
           : nothing}
         ${e.remind_me_here
-          ? html`<div class="row"><span>Get alerts at this spot</span>
-              <button class="flat" data-action="remind-here" ?disabled=${this.busy}
+          ? html`<div class="row"><span>Away from home? Get reminders at this spot.</span>
+              <button data-action="remind-here" ?disabled=${this.busy}
                 @click=${() => this.remindHere()}>Remind me here</button></div>`
           : nothing}
       </div>
       <div class="card">
-        <h3>Recent alerts</h3>
+        <h3>Recent reminders</h3>
         ${(a.recent || []).length
-          ? (a.recent || []).map((r: any) => html`<div class="row small">
-              <span>${wallTime(r.time, "12h")} · ${this.st(r.dose)?.attributes?.medications || r.dose}</span>
-              <span class="chip ${r.kind}">${r.kind}${r.in_zone ? "" : " (away)"}</span></div>`)
-          : html`<div class="muted">No alerts yet.</div>`}
+          ? (a.recent || []).map((r: any) => html`<div class="row">
+              <span class="meta">${wallTime(r.time, format)} · ${this.st(r.dose)?.attributes?.medications || r.dose}</span>
+              <span class="chip ${r.kind}">${ALERT_KINDS[r.kind] || r.kind}${r.in_zone ? "" : " (away)"}</span></div>`)
+          : html`<div class="muted">No reminders yet.</div>`}
       </div>
     `;
   }
 
-  private entitySelect(state: any, entityId: string, label: string) {
-    return html`<select aria-label=${label} @change=${(ev: any) =>
-      this.act("select", "select_option", entityId, `${label} changed`, { option: ev.target.value })}>
+  /** A select entity, changed right away (it is not part of a form). */
+  private entitySelect(state: any, entityId: string, label: string, names: Record<string, string> = {}) {
+    const name = (o: string) => names[o] || o.charAt(0).toUpperCase() + o.slice(1);
+    return html`<select aria-label=${label} ?disabled=${this.acting === entityId} @change=${(ev: any) =>
+      this.act("select", "select_option", entityId, `${label}: ${name(ev.target.value)}`, { option: ev.target.value })}>
       ${(state.attributes.options || []).map((o: string) =>
-        html`<option value=${o} ?selected=${o === state.state}>${o}</option>`)}
+        html`<option value=${o} ?selected=${o === state.state}>${name(o)}</option>`)}
     </select>`;
   }
 
-  private haForm(schema: any[], data: any, onChange: (v: any) => void) {
-    return html`<ha-form .hass=${this.hass} .data=${data} .schema=${schema}
-      .computeLabel=${(s: any) => LABELS[s.name] || s.name}
-      @value-changed=${(ev: any) => onChange({ ...ev.detail.value })}></ha-form>`;
-  }
-
-  private editorButtons(save: () => void) {
-    return html`${this.inlineError()}
-      <div class="actions">
-        <button class="flat" @click=${() => { this.editing = null; this.error = ""; }}>Cancel</button>
-        <button ?disabled=${this.busy} @click=${save}>Save</button>
-      </div>`;
-  }
+  // --- render: schedule -----------------------------------------------------------------
 
   private doseSchema() {
     const all: Record<string, any> = {
@@ -602,24 +919,59 @@ export class HouseholdPillWatchPanel extends LitElement {
     ];
   }
 
-  private renderSchedule() {
-    const d = this.detail;
-    return html`<div class="card">
-      ${(d.doses || []).length
-        ? d.doses.map((dose: any, i: number) => html`<div class="dose">
-            <span class="time">${dose.schedule_type === "prn" ? "—" : wallTime(`T${dose.time}`, d.reminder.time_format)}</span>
-            <span class="meds">${dose.meds}<br><span class="muted small">${scheduleText(dose)}${dose.end_date ? ` until ${dose.end_date}` : ""}</span></span>
-            <button class="flat" @click=${() => this.editDose(i)}>Edit</button>
-            <button class="flat danger" @click=${() => this.deleteDose(i)}>Delete</button>
-          </div>`)
-        : html`<div class="muted">No doses yet.</div>`}
-      ${this.editing?.kind === "dose"
-        ? html`<div class="editor"><h3>${this.editing.key === null ? "Add a dose" : "Edit dose"}</h3>
-            ${this.haForm(this.doseSchema(), this.form, (v) => (this.form = v))}
-            ${this.editorButtons(() => this.saveDose())}</div>`
-        : html`<div class="actions"><button @click=${() => this.editDose(null)}>Add a dose</button></div>`}
+  /** The destructive action sits alone under the form, apart from Save, and
+   * asks before it acts. */
+  private removal(key: string, label: string, question: string, yes: string, no: string, onYes: () => Promise<any>) {
+    if (this.leaving) return nothing;
+    return html`<div class="removal">
+      ${this.confirming === key
+        ? this.ask(question, yes, no, onYes, true)
+        : html`<button class="danger" data-action="remove" @click=${() => { this.confirming = key; }}>${label}</button>`}
     </div>`;
   }
+
+  private renderSchedule() {
+    const d = this.detail;
+    const adding = this.editing?.kind === "dose" && this.editing.key === null;
+    const form = () => this.haForm(this.doseSchema(), this.form, (v) => (this.form = v));
+    return html`<div class="card">
+      ${(d.doses || []).length
+        ? d.doses.map((dose: any, i: number) => {
+            const open = this.editing?.kind === "dose" && this.editing.key === i;
+            const time = dose.schedule_type === "prn" ? "" : wallTime(`T${dose.time}`, d.setup?.time_format);
+            return html`<div class="item">
+              <div class="item-what">
+                <span class="time">${time}</span>
+                <span class="name">${dose.meds}
+                  <span class="meta">${scheduleText(dose)}${dose.end_date ? ` until ${dose.end_date}` : ""}</span></span>
+              </div>
+              ${open
+                ? nothing
+                : html`<div class="item-actions"><button data-action="edit"
+                    aria-label="Edit: ${dose.meds}${time ? `, ${time}` : ""}"
+                    @click=${() => this.leave(() => this.editDose(i))}>Edit</button></div>`}
+            </div>
+            ${open
+              ? html`<div class="editor"><h3>Edit dose</h3>
+                  <div class="meta">Changing the time or the medications starts this dose's history again.</div>
+                  ${form()}
+                  ${this.formFooter("Save dose", () => this.saveDose(), this.cancelEdit)}
+                  ${this.removal("delete-dose", "Delete this dose",
+                    `Delete the ${time || "as-needed"} dose (${dose.meds})? Its reminders stop.`,
+                    "Delete dose", "Keep dose", () => this.deleteDose(i))}
+                </div>`
+              : nothing}`;
+          })
+        : html`<div class="muted">No doses yet.</div>`}
+      ${adding
+        ? html`<div class="editor"><h3>Add a dose</h3>${form()}
+            ${this.formFooter("Save dose", () => this.saveDose(), this.cancelEdit)}</div>`
+        : html`<div class="item-actions add"><button class="primary" data-action="add"
+            @click=${() => this.leave(() => this.editDose(null))}>Add a dose</button></div>`}
+    </div>`;
+  }
+
+  // --- render: supplies -----------------------------------------------------------------
 
   private renderSupplies() {
     const d = this.detail;
@@ -627,6 +979,7 @@ export class HouseholdPillWatchPanel extends LitElement {
     const meds = doseMedications(d.doses);
     const tracked = new Set((d.supplies || []).map((s: any) => s.supply_med));
     const untracked = meds.filter((m) => !tracked.has(m));
+    const adding = this.editing?.kind === "supply" && !this.editing.key;
     const schema = [
       { name: "supply_med", required: true, selector: { select: { mode: "dropdown",
         options: this.editing?.key ? [this.editing.key] : untracked } } },
@@ -639,33 +992,57 @@ export class HouseholdPillWatchPanel extends LitElement {
       { name: "supply_cost", selector: NUM(0, 100000, 0.01) },
       { name: "supply_refills", selector: NUM(0, 99) },
     ];
+    const form = () => this.haForm(schema, this.form, (v) => (this.form = v));
     return html`<div class="card">
       ${(d.supplies || []).length
         ? d.supplies.map((s: any) => {
-            const slug = slugify(s.supply_med);
-            const live = this.st(e.supplies?.[slug]);
-            const refill = e.refill_buttons?.[slug];
-            const low = live && Number(live.state) <= Number(s.supply_threshold);
-            return html`<div class="dose">
-              <span class="meds">${s.supply_med}<br><span class="muted small">
-                ${live ? live.state : s.supply_units} ${s.supply_unit || "on hand"} · warn at ${s.supply_threshold}</span></span>
-              ${low ? html`<span class="chip missed">Low</span>` : nothing}
-              ${refill ? html`<button class="flat" data-action="refill" ?disabled=${this.acting === refill}
-                @click=${() => this.refill(s, live, refill)}>Refill</button>` : nothing}
-              <button class="flat" @click=${() => this.editSupply(s.supply_med)}>Edit</button>
-              <button class="flat danger" @click=${() => this.deleteSupply(s.supply_med)}>Remove</button>
-            </div>`;
+            const med = s.supply_med;
+            const live = this.supplyLive(med);
+            const refill = e.refill_buttons?.[slugify(med)];
+            const count = live ? Number(live.state) : Number(s.supply_units);
+            const low = count <= Number(s.supply_threshold);
+            const unit = s.supply_unit ? ` ${s.supply_unit}` : "";
+            const to = s.supply_refill_add ? count + Number(s.supply_refill_to) : Number(s.supply_refill_to);
+            const open = this.editing?.kind === "supply" && this.editing.key === med;
+            const asking = this.confirming === `refill:${med}`;
+            return html`<div class="item">
+              <div class="item-what">
+                <span class="name">${med}
+                  <span class="meta">${count}${unit} on hand · warn at ${s.supply_threshold}</span></span>
+                ${low ? html`<span class="chip missed">Low</span>` : nothing}
+              </div>
+              ${open ? nothing : asking
+                ? this.ask(`Refill ${med}? The count goes from ${count} to ${to}${unit}.`, `Refill to ${to}`, "Cancel",
+                    () => this.act("button", "press", refill, `${med} refilled to ${to}${unit}`))
+                : html`<div class="item-actions">
+                    ${refill ? html`<button class=${low ? "primary grow" : "grow"} data-action="refill"
+                      ?disabled=${this.acting === refill} aria-label="Refill: ${med}"
+                      @click=${() => { this.confirming = `refill:${med}`; }}>Refill</button>` : nothing}
+                    <button data-action="edit" aria-label="Edit supply: ${med}"
+                      @click=${() => this.leave(() => this.editSupply(med))}>Edit</button>
+                  </div>`}
+            </div>
+            ${open
+              ? html`<div class="editor"><h3>Edit supply</h3>${form()}
+                  ${this.formFooter("Save supply", () => this.saveSupply(), this.cancelEdit)}
+                  ${this.removal("remove-supply", "Stop tracking this supply",
+                    `Stop tracking the supply of ${med}?`, "Stop tracking", "Keep", () => this.deleteSupply(med))}
+                </div>`
+              : nothing}`;
           })
-        : html`<div class="muted">No supplies tracked yet.</div>`}
-      ${this.editing?.kind === "supply"
-        ? html`<div class="editor"><h3>${this.editing.key ? "Edit supply" : "Track a supply"}</h3>
-            ${this.haForm(schema, this.form, (v) => (this.form = v))}
-            ${this.editorButtons(() => this.saveSupply())}</div>`
+        : html`<div class="muted">No supplies tracked yet.${meds.length
+            ? "" : " Add a dose first: a supply belongs to a medication on the schedule."}</div>`}
+      ${adding
+        ? html`<div class="editor"><h3>Track a supply</h3>${form()}
+            ${this.formFooter("Save supply", () => this.saveSupply(), this.cancelEdit)}</div>`
         : untracked.length
-          ? html`<div class="actions"><button @click=${() => this.editSupply(null)}>Track a supply</button></div>`
+          ? html`<div class="item-actions add"><button class="primary" data-action="add"
+              @click=${() => this.leave(() => this.editSupply(null))}>Track a supply</button></div>`
           : nothing}
     </div>`;
   }
+
+  // --- render: medications --------------------------------------------------------------
 
   private renderMedications() {
     const d = this.detail;
@@ -677,65 +1054,181 @@ export class HouseholdPillWatchPanel extends LitElement {
       ...(adding ? [{ name: "med_name", required: true, selector: { text: {} } }] : []),
       ...fields.map((name) => ({ name, selector: { text: {} } })),
     ];
+    const form = () => this.haForm(schema, this.form, (v) =>
+      (this.form = adding ? v : { ...v, med_name: this.editing?.key }));
     return html`<div class="card">
       ${meds.map(({ name, scheduled }) => {
         const m: any = details.get(name) || {};
         const line = [m.full_name, m.strength, m.brand, m.prescribed_for && `for ${m.prescribed_for}`, m.dosage]
           .filter(Boolean).join(" · ");
-        return html`<div class="dose">
-          <span class="meds">${name}<br><span class="muted small">${line || "No details yet"}</span></span>
-          ${scheduled ? nothing : html`<span class="chip">Not scheduled</span>`}
-          <button class="flat" @click=${() => this.editMedication(name)}>Edit</button>
-          ${scheduled ? nothing
-            : html`<button class="flat danger" @click=${() => this.deleteMedication(name)}>Remove</button>`}
-        </div>`;
+        const open = this.editing?.kind === "medication" && this.editing.key === name;
+        return html`<div class="item">
+          <div class="item-what">
+            <span class="name">${name}<span class="meta">${line || "No details yet"}</span></span>
+            ${scheduled ? nothing
+              : html`<span class="chip">${m.stopped ? `Stopped ${m.stopped}` : "Not scheduled"}</span>`}
+          </div>
+          ${open ? nothing : html`<div class="item-actions"><button data-action="edit" aria-label="Edit: ${name}"
+            @click=${() => this.leave(() => this.editMedication(name))}>Edit</button></div>`}
+        </div>
+        ${open
+          ? html`<div class="editor"><h3>Details</h3>${form()}
+              ${this.formFooter("Save medication", () => this.saveMedication(), this.cancelEdit)}
+              ${this.medicationRemoval(name, scheduled)}
+            </div>`
+          : nothing}`;
       })}
       ${meds.length ? nothing : html`<div class="muted">No medications yet.</div>`}
-      ${this.editing?.kind === "medication"
-        ? html`<div class="editor"><h3>${adding ? "Add a medication" : this.editing.key}</h3>
-            ${this.haForm(schema, this.form, (v) =>
-              (this.form = adding ? v : { ...v, med_name: this.editing?.key }))}
-            ${this.editorButtons(() => this.saveMedication())}</div>`
-        : html`<div class="actions"><button @click=${() => this.editMedication(null)}>Add medication</button></div>`}
+      ${adding
+        ? html`<div class="editor"><h3>Add a medication</h3>${form()}
+            ${this.formFooter("Save medication", () => this.saveMedication(), this.cancelEdit)}</div>`
+        : html`<div class="item-actions add"><button class="primary" data-action="add"
+            @click=${() => this.leave(() => this.editMedication(null))}>Add a medication</button></div>`}
     </div>`;
   }
 
-  private renderAlerts() {
-    const hasWatch = (this.hass.config?.components || []).includes("wrist_assistant");
-    const schema: any[] = [
+  /** Stop taking it (details kept) or delete it. Either takes it out of every
+   * dose, so the question says how many. */
+  private medicationRemoval(name: string, scheduled: boolean) {
+    if (this.leaving) return nothing;
+    const count = (this.detail.doses || [])
+      .filter((d: any) => splitMedications(String(d.meds || "")).includes(name)).length;
+    const doses = `${count} dose${count === 1 ? "" : "s"}`;
+    if (this.confirming === "stop-med") {
+      return html`<div class="removal">${this.ask(
+        `Stop ${name}? It is taken out of ${doses} and its supply is no longer tracked. Its details are kept, marked stopped.`,
+        "Stop taking", "Keep", () => this.deleteMedication(name, true), true)}</div>`;
+    }
+    if (this.confirming === "remove-med") {
+      return html`<div class="removal">${this.ask(
+        scheduled
+          ? `Delete ${name}? It is taken out of ${doses}, its supply is no longer tracked and its details are deleted.`
+          : `Delete ${name} and its details?`,
+        "Delete medication", "Keep", () => this.deleteMedication(name), true)}</div>`;
+    }
+    return html`<div class="removal item-actions">
+      ${scheduled ? html`<button data-action="stop"
+        @click=${() => { this.confirming = "stop-med"; }}>Stop taking</button>` : nothing}
+      <button class="danger" data-action="remove"
+        @click=${() => { this.confirming = "remove-med"; }}>Delete</button>
+    </div>`;
+  }
+
+  // --- render: alerts -------------------------------------------------------------------
+
+  private section(title: string, helper: string, schema: any[], data: any, onChange: (v: any) => void) {
+    return html`<section>
+      <h3>${title}</h3>
+      ${helper ? html`<div class="meta">${helper}</div>` : nothing}
+      ${this.haForm(schema, data, onChange)}
+    </section>`;
+  }
+
+  private deliverySchema(): any[] {
+    const delivery: any[] = [
       { name: "delivery", required: true, selector: { select: { mode: "list", options: opts([
-        ["off", "Off"], ["shadow", "Shadow (record only, send nothing)"], ["live", "Live (send to the phone)"],
+        ["live", "On: send reminders to the phone"],
+        ["shadow", "Test mode: log reminders, send nothing"],
+        ["off", "Off: no reminders"],
       ]) } } },
       { name: "critical", selector: { boolean: {} } },
-      { name: "alert_zones", selector: { entity: { domain: "zone", multiple: true } } },
-      { name: "nag_minutes", required: true, selector: NUM(5, 720, 5) },
-      { name: "nag_interval", required: true, selector: NUM(5, 120, 5) },
-      { name: "travel_miles", required: true, selector: NUM(5, 2000, 5) },
-      { name: "time_format", required: true, selector: { select: { mode: "dropdown",
-        options: opts([["12h", "12-hour"], ["24h", "24-hour"]]) } } },
-      { name: "reset_time", required: true, selector: { time: {} } },
     ];
-    if (hasWatch) {
-      schema.push({ name: "watch_device", selector: { device: { integration: "wrist_assistant" } } });
-    }
+    return delivery;
+  }
+
+  /** The optional watch. Wrist Assistant also lists the iPhone and its own
+   * hub as devices: only a watch can be the watch. */
+  private watchSchema(): any[] {
+    if (!(this.hass.config?.components || []).includes("wrist_assistant")) return [];
+    return [{ name: "watch_device",
+      selector: { device: { filter: [{ integration: "wrist_assistant", model: "Apple Watch" }] } } }];
+  }
+
+  private watchLabel(): string {
+    return LABELS.watch_device;
+  }
+
+  /** Where reminders land: the phone (set in Setup, shown here so nobody takes
+   * the watch picker for it), an optional watch, and which of the two to use.
+   * That last choice is an entity, applied right away, so it can also be
+   * switched from a dashboard. */
+  private renderSendTo() {
+    const d = this.detail;
+    const entity = d.entities?.alert_to;
+    const state = this.st(entity);
+    const choices: string[] = state?.attributes?.options || [];
+    const caretakers = (d.settings?.caretakers || []).length;
+    const watch = this.watchSchema();
+    return html`<section>
+      <h3>Send reminders to</h3>
+      <div class="row">
+        <span>${caretakers
+          ? "Phones: each caretaker's (see Pet care)"
+          : html`Phone: ${d.setup?.notify || "not set"}`}
+          <span class="meta">The phone is not chosen here. ${this.hass.user?.is_admin
+            ? "It is \"Who to notify\" in Setup." : "An administrator sets it."}</span></span>
+        ${this.hass.user?.is_admin && !caretakers
+          ? html`<button data-action="open-setup" @click=${() => this.showTab("setup")}>Change in Setup</button>`
+          : nothing}
+      </div>
+      ${watch.length ? this.haForm(watch, this.alertsForm, (v) => (this.alertsForm = v)) : nothing}
+      ${choices.length > 1
+        ? html`<div class="row"><span>Use
+            <span class="meta">Changes right away. A watch reminder cannot break through silent mode;
+              the phone can.</span></span>${this.entitySelect(state, entity, "Send reminders to", TARGETS)}</div>`
+        : html`<div class="meta">Phone only.${watch.length
+            ? " To also use a watch, choose it above and save; Watch, and Phone and watch, then appear here."
+            : " Sending to an Apple Watch needs the Wrist Assistant integration."}</div>`}
+    </section>`;
+  }
+
+  private renderAlerts() {
+    const name = this.detail.patient;
+    const set = (v: any) => (this.alertsForm = v);
+    const delivery = this.deliverySchema();
+    const where = [
+      { name: "alert_zones", selector: { entity: { domain: "zone", multiple: true } } },
+      { name: "travel_miles", required: true, selector: NUM(5, 2000, 5) },
+    ];
+    const timing = [
+      { name: "nag_interval", required: true, selector: NUM(5, 120, 5) },
+      { name: "nag_minutes", required: true, selector: NUM(5, 720, 5) },
+    ];
+    const stopping = this.detail.settings.delivery === "live" && this.alertsForm.delivery !== "live";
     const places: any[] = this.st(this.detail.entities?.alerts)?.attributes?.places || [];
     return html`<div class="card">
-      ${this.haForm(schema, this.alertsForm, (v) => (this.alertsForm = v))}
-      ${this.inlineError()}
-      <div class="actions"><button ?disabled=${this.busy} @click=${() => this.saveAlerts()}>Save</button></div>
+      ${this.section("Delivery", "Whether reminders are sent, and how loudly.", delivery, this.alertsForm, set)}
+      ${this.renderSendTo()}
+      ${this.section("Where",
+        `Reminders repeat while ${name} is at one of these places. Away from them there is one notice, and reminders start on return.`,
+        where, this.alertsForm, set)}
+      ${this.section("Timing", "How often Pill Watch reminds, and when it gives up.", timing, this.alertsForm, set)}
+      ${stopping
+        ? html`<div class="strip warn" role="status"><div><strong>! Saving this stops reminders
+            reaching ${name}'s phone.</strong></div></div>`
+        : nothing}
+      ${this.formFooter("Save alerts", () => this.saveAlerts())}
     </div>
     <div class="card">
       <h3>Trip spots</h3>
-      <div class="muted small">Places saved with "Remind me here". Alerts reach you there as they do at home.
-        They clear on their own a day after you are back in an alert zone.</div>
+      <div class="meta">Places saved with "Remind me here". Reminders reach you there as they do at home.
+        They clear on their own a day after you are back at a reminder place.</div>
       ${places.length
-        ? places.map((p: any, i: number) => html`<div class="row">
-            <span>${p.name}<span class="muted small"> · saved ${String(p.added || "").slice(0, 10)}</span></span>
-            <button class="flat danger" data-action="remove-place" ?disabled=${this.busy}
-              @click=${() => this.removePlace(i, p.name)}>Remove</button></div>`)
+        ? places.map((p: any, i: number) => html`<div class="item">
+            <div class="item-what"><span class="name">${p.name}
+              <span class="meta">saved ${String(p.added || "").slice(0, 10)}</span></span></div>
+            ${this.confirming === `place:${i}`
+              ? this.ask(`Stop reminders at ${p.name}?`, "Stop reminders here", "Keep",
+                  () => this.run(() => this.ws("place/remove", { entry_id: this.detail.entry_id, index: i }),
+                    `${p.name} removed`), true)
+              : html`<div class="item-actions"><button data-action="remove-place" ?disabled=${this.busy}
+                  aria-label="Remove ${p.name}" @click=${() => { this.confirming = `place:${i}`; }}>Remove</button></div>`}
+          </div>`)
         : html`<div class="muted">No trip spots saved.</div>`}
     </div>`;
   }
+
+  // --- render: pet care and setup -------------------------------------------------------
 
   private renderPet() {
     const e = this.detail.entities || {};
@@ -747,77 +1240,160 @@ export class HouseholdPillWatchPanel extends LitElement {
     return html`<div class="card">
       ${where ? html`<div class="row"><span>Whereabouts</span>${this.entitySelect(where, e.whereabouts, "Whereabouts")}</div>` : nothing}
       ${this.haForm(schema, this.petForm, (v) => (this.petForm = v))}
-      ${this.inlineError()}
-      <div class="actions"><button ?disabled=${this.busy} @click=${() => this.savePetCare()}>Save</button></div>
+      ${this.formFooter("Save pet care", () => this.savePetCare())}
+    </div>`;
+  }
+
+  private renderSetup() {
+    const name = this.detail.patient;
+    const set = (v: any) => (this.setupForm = v);
+    const f = this.setupForm;
+    const about = [{ name: "patient_type", required: true, selector: { select: { mode: "dropdown", options: TYPES } } }];
+    const notify = [{ name: "notify", required: true, selector: { select: { mode: "dropdown", custom_value: true,
+      options: this.detail.notify_services || [] } } }];
+    const extras = ["skip_buttons", "plan_view", "pause_switches", "streak"]
+      .map((key) => ({ name: key, selector: { boolean: {} } }));
+    const display = [
+      { name: "time_format", required: true, selector: { select: { mode: "dropdown",
+        options: opts([["12h", "12-hour"], ["24h", "24-hour"]]) } } },
+      { name: "reset_time", required: true, selector: { time: {} } },
+    ];
+    const saved = this.detail.setup || {};
+    const removing = ["plan_view", "pause_switches", "streak"].filter((k) => saved[k] && !f[k]);
+    return html`<div class="card">
+      ${this.section(`About ${name}`, "", about, f, set)}
+      ${this.section("Who to notify", "", notify, f, set)}
+      ${this.section("Extras", "Each one adds controls in Home Assistant. Leave off what you don't use.", extras, f, set)}
+      ${this.section("Display", "", display, f, set)}
+      ${removing.length
+        ? html`<div class="strip warn" role="status"><div><strong>! Saving removes the controls of what you
+            turned off.</strong>${removing.includes("pause_switches") ? " Every paused dose is resumed." : ""}</div></div>`
+        : nothing}
+      ${this.formFooter("Save setup", () => this.saveSetup())}
+      <div class="meta removal">To link ${name} to a person and phone, open
+        <a href=${CONFIGURE}>Configure in Home Assistant</a>.</div>
     </div>`;
   }
 
   static styles = css`
     :host {
       display: block;
-      min-height: 100vh;
+      min-height: 100dvh;
       background: var(--primary-background-color);
       color: var(--primary-text-color);
       font-family: var(--ha-font-family-body, var(--paper-font-body1_-_font-family, sans-serif));
+      font-size: 16px;
+      line-height: 1.4;
       padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     }
-    .toolbar { display: flex; align-items: center; gap: 12px; padding: 12px 16px;
+    .toolbar { display: flex; align-items: center; gap: 8px; padding: 4px 16px 4px 4px; min-height: 56px;
       background: var(--app-header-background-color, var(--primary-color));
       color: var(--app-header-text-color, var(--text-primary-color, #fff)); }
-    .toolbar h1 { margin: 0; font-size: 20px; font-weight: 400; }
-    .toolbar .link { color: inherit; opacity: 0.9; }
+    .toolbar h1 { margin: 0 0 0 8px; font-size: 20px; font-weight: 400; }
+    .toolbar .link { color: inherit; font-size: 14px; }
     .spacer { flex: 1; }
-    .content { padding: 16px; max-width: 1100px; margin: 0 auto; }
-    .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+    .content { padding: 16px; max-width: 760px; margin: 0 auto; }
     .card { background: var(--card-background-color); border-radius: var(--ha-card-border-radius, 12px);
       box-shadow: var(--ha-card-box-shadow, 0 1px 3px rgba(0, 0, 0, 0.2)); padding: 16px; margin-bottom: 16px;
       border: var(--ha-card-border-width, 0) solid var(--divider-color); }
-    .patient-list { padding: 0; overflow: hidden; }
-    .patient-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px 16px;
-      background: none; color: inherit; border: 0; border-radius: 0; border-top: 1px solid var(--divider-color);
-      text-align: left; font: inherit; cursor: pointer; }
+    h2 { font-size: 20px; font-weight: 400; }
+    h3 { margin: 0 0 4px; font-size: 16px; font-weight: 500; }
+    section { margin-bottom: 24px; }
+    .muted, .meta { color: var(--secondary-text-color); }
+    .meta { font-size: 14px; }
+    .name .meta { display: block; }
+
+    /* Rows: what it is, then what you can do. Stacked on a phone. */
+    .item { display: flex; flex-direction: column; gap: 12px; padding: 12px 0;
+      border-top: 1px solid var(--divider-color); }
+    .card > .item:first-child { border-top: 0; padding-top: 0; }
+    .item-what { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; align-items: start; }
+    .item-what .time { font-weight: 500; grid-column: 1; grid-row: 1; }
+    .item-what .chip { grid-column: 2; grid-row: 1; justify-self: end; }
+    .item-what .name { grid-column: 1 / -1; overflow-wrap: anywhere; }
+    .item-what .time:empty { display: none; }
+    .item-what .time:empty ~ .name, .item-what .name:first-child { grid-column: 1; grid-row: 1; }
+    .item-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .item-actions .grow { flex: 1; }
+    .item-actions.add, .form-actions { margin-top: 16px; }
+    .confirm { display: flex; flex-direction: column; gap: 12px; }
+    .confirm.guard { margin-top: 16px; }
+    .removal { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--divider-color); }
+    .editor { padding: 12px 0 16px; }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0;
+      flex-wrap: wrap; }
+    .row .meta { display: block; }
+    @media (min-width: 600px) {
+      .item { flex-direction: row; align-items: center; }
+      .item-what { flex: 1; grid-template-columns: 84px minmax(0, 1fr) auto; align-items: center; }
+      .item-what .name { grid-column: 2; grid-row: 1; }
+      .item-what .chip { grid-column: 3; }
+      .item-what .time:empty ~ .name, .item-what .name:first-child { grid-column: 1 / span 2; }
+      .item-actions .grow { flex: none; }
+      .item > .confirm { flex: 1; }
+    }
+
+    /* Status chips: the label carries the meaning, the tint supports it. */
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .chip { font-size: 14px; padding: 2px 12px; border-radius: 999px; white-space: nowrap;
+      background: var(--secondary-background-color); }
+    .chip.given { background: color-mix(in srgb, var(--success-color, #43a047) 25%, transparent); }
+    .chip.due, .chip.nag { background: color-mix(in srgb, var(--warning-color, #ffa600) 30%, transparent); }
+    .chip.missed { background: color-mix(in srgb, var(--error-color, #db4437) 25%, transparent); }
+    .chip.upcoming, .chip.notice, .chip.travel { background: color-mix(in srgb, var(--info-color, #039be5) 20%, transparent); }
+
+    /* Reminder state and errors. */
+    .state-line { margin-bottom: 12px; font-size: 14px; color: var(--secondary-text-color); }
+    .clock { margin: -4px 0 12px; }
+    .strip { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; padding: 12px 16px;
+      margin-bottom: 16px; border-radius: 8px; }
+    .strip.warn { border: 1px solid var(--warning-color, #ffa600);
+      background: color-mix(in srgb, var(--warning-color, #ffa600) 30%, transparent); }
+    .strip.danger { border: 1px solid var(--error-color, #db4437);
+      background: color-mix(in srgb, var(--error-color, #db4437) 25%, transparent); }
+    .error { margin-top: 12px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--error-color, #db4437);
+      background: color-mix(in srgb, var(--error-color, #db4437) 25%, transparent); }
+    .empty { text-align: center; padding: 48px 16px; color: var(--secondary-text-color); }
+
+    /* People and pets. */
+    .list { padding: 0; overflow: hidden; }
+    .patient-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; width: 100%; min-height: 64px;
+      padding: 12px 16px; border: 0; border-radius: 0; border-top: 1px solid var(--divider-color);
+      text-align: left; }
     .patient-row:first-child { border-top: 0; }
-    .patient-row:hover { background: var(--secondary-background-color); }
     .patient-row .avatar { font-size: 24px; width: 32px; text-align: center; }
-    .patient-row .who { display: flex; flex-direction: column; min-width: 140px; }
-    .patient-row .chips { flex: 1; margin: 0; }
-    .patient-row .when { display: flex; flex-direction: column; align-items: flex-end; white-space: nowrap; }
-    .patient-row .chevron { color: var(--secondary-text-color); font-size: 22px; }
-    @media (max-width: 600px) {
-      .patient-row { flex-wrap: wrap; }
+    .patient-row .who { display: flex; flex-direction: column; flex: 1; min-width: 140px; }
+    .patient-row .chevron { color: var(--secondary-text-color); font-size: 24px; }
+    @media (max-width: 599px) {
       .patient-row .chips { order: 3; flex-basis: 100%; padding-left: 44px; }
     }
-    h2 { font-weight: 400; } h3 { margin: 0 0 8px; font-size: 16px; font-weight: 500; }
-    .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; }
-    .dose { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--divider-color); }
-    .dose:first-of-type { border-top: 0; }
-    .time { width: 76px; font-weight: 500; }
-    .meds { flex: 1; }
-    .muted { color: var(--secondary-text-color); } .small { font-size: 13px; }
-    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
-    .chip { font-size: 12px; padding: 2px 10px; border-radius: 12px; background: var(--secondary-background-color); }
-    .chip.given { background: color-mix(in srgb, var(--success-color, #4caf50) 25%, transparent); }
-    .chip.due, .chip.nag { background: color-mix(in srgb, var(--warning-color, #ff9800) 30%, transparent); }
-    .chip.missed { background: color-mix(in srgb, var(--error-color, #f44336) 25%, transparent); }
-    .chip.upcoming, .chip.notice, .chip.travel { background: color-mix(in srgb, var(--info-color, #2196f3) 20%, transparent); }
-    .tabs { display: flex; gap: 4px; overflow-x: auto; margin-bottom: 16px; border-bottom: 1px solid var(--divider-color); }
-    .tab { background: none; border: 0; border-bottom: 2px solid transparent; padding: 10px 14px; cursor: pointer;
-      color: var(--secondary-text-color); font: inherit; }
-    .tab.active { color: var(--primary-color); border-bottom-color: var(--primary-color); }
-    button { background: var(--primary-color); color: var(--text-primary-color, #fff); border: 0; border-radius: 8px;
-      padding: 8px 14px; cursor: pointer; font: inherit; font-size: 14px; }
-    button.flat { background: none; color: var(--primary-color); padding: 6px 8px; }
-    button.flat.danger { color: var(--error-color, #f44336); }
-    button.icon { background: none; color: inherit; font-size: 20px; padding: 4px 8px; }
+
+    /* Tabs scroll sideways; the fade says there are more. */
+    .tabs { display: flex; gap: 4px; overflow-x: auto; margin-bottom: 16px; padding-right: 24px;
+      border-bottom: 1px solid var(--divider-color); scrollbar-width: none;
+      mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
+    .tab { flex: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 0 12px; }
+    .tab[aria-selected="true"] { border-bottom-color: var(--primary-color); font-weight: 500; }
+
+    /* Buttons: labels always in the text colour, so any theme stays readable. */
+    button { font: inherit; font-size: 16px; min-height: 44px; padding: 0 16px; border-radius: 8px; cursor: pointer;
+      color: var(--primary-text-color); background-color: transparent;
+      border: 1px solid color-mix(in srgb, var(--primary-text-color) 50%, transparent); }
+    button.primary { font-weight: 600; border: 2px solid var(--primary-color);
+      background-color: color-mix(in srgb, var(--primary-color) 22%, transparent); }
+    button.danger { border-color: var(--error-color, #db4437); }
+    button.quiet { border-color: transparent; text-decoration: underline; padding: 0 8px; }
+    button.icon { border: 0; color: inherit; font-size: 20px; min-width: 44px; padding: 0; }
+    button:hover:not(:disabled) { background-image: linear-gradient(
+      color-mix(in srgb, var(--primary-text-color) 6%, transparent),
+      color-mix(in srgb, var(--primary-text-color) 6%, transparent)); }
     button:disabled { opacity: 0.5; cursor: default; }
-    .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
-    .editor { border-top: 1px solid var(--divider-color); margin-top: 12px; padding-top: 12px; }
-    .error { color: var(--error-color, #f44336); margin-top: 8px; }
-    .error.banner { margin: 0 0 16px; padding: 12px 16px; border-radius: 8px;
-      border: 1px solid var(--error-color, #f44336);
-      background: color-mix(in srgb, var(--error-color, #f44336) 10%, transparent); }
-    .empty { text-align: center; padding: 48px 16px; color: var(--secondary-text-color); }
-    select { padding: 6px; border-radius: 6px; font: inherit; font-size: 16px; background: var(--card-background-color); color: var(--primary-text-color); }
+    button:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid var(--primary-color);
+      outline-offset: 2px; }
+    a { color: inherit; }
+    select { min-height: 44px; padding: 0 8px; border-radius: 8px; font: inherit; font-size: 16px;
+      border: 1px solid color-mix(in srgb, var(--primary-text-color) 50%, transparent);
+      background: var(--card-background-color); color: var(--primary-text-color); }
   `;
 }
 

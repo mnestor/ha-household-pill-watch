@@ -16,16 +16,32 @@ from .const import (
     CONF_CARETAKERS,
     CONF_CRITICAL,
     CONF_DELIVERY,
+    CONF_NOTIFY,
+    CONF_PATIENT_TYPE,
+    CONF_PAUSE_SWITCHES,
+    CONF_PLAN_VIEW,
+    CONF_RESET_TIME,
+    CONF_SKIP_BUTTONS,
+    CONF_STREAK,
+    CONF_TIME_FORMAT,
     CONF_TRAVEL_MILES,
     CONF_TRAVELS_WITH,
     CONF_WATCH_DEVICE,
     DEFAULT_ALERT_ZONES,
     DEFAULT_CRITICAL,
     DEFAULT_DELIVERY,
+    DEFAULT_PATIENT_TYPE,
+    DEFAULT_PAUSE_SWITCHES,
+    DEFAULT_PLAN_VIEW,
+    DEFAULT_RESET_TIME,
+    DEFAULT_SKIP_BUTTONS,
+    DEFAULT_STREAK,
+    DEFAULT_TIME_FORMAT,
     DEFAULT_TRAVEL_MILES,
     DELIVERY_LIVE,
     DELIVERY_OFF,
     DELIVERY_SHADOW,
+    PATIENT_ICONS,
 )
 
 # Keys removed from options when set to None / empty (they are optional).
@@ -73,4 +89,51 @@ def apply_settings(options: dict[str, Any], changes: dict[str, Any]) -> dict[str
             merged.pop(key, None)
         else:
             merged[key] = value
+    return merged
+
+
+# --- setup: what an administrator decides once per person or pet ----------------------
+
+_FEATURES = {
+    CONF_SKIP_BUTTONS: DEFAULT_SKIP_BUTTONS,
+    CONF_PLAN_VIEW: DEFAULT_PLAN_VIEW,
+    CONF_PAUSE_SWITCHES: DEFAULT_PAUSE_SWITCHES,
+    CONF_STREAK: DEFAULT_STREAK,
+}
+
+SETUP_SCHEMA = vol.Schema(
+    {
+        vol.Optional(CONF_PATIENT_TYPE): vol.In(list(PATIENT_ICONS)),
+        vol.Optional(CONF_NOTIFY): vol.All(cv.string, vol.Length(min=1)),
+        **{vol.Optional(key): cv.boolean for key in _FEATURES},
+        vol.Optional(CONF_TIME_FORMAT): vol.In(["12h", "24h"]),
+        vol.Optional(CONF_RESET_TIME): vol.Match(
+            r"^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$"
+        ),
+    },
+    extra=vol.PREVENT_EXTRA,
+)
+
+
+def current_setup(options: dict[str, Any]) -> dict[str, Any]:
+    """The setup as it applies now, defaults filled in."""
+    return {
+        CONF_PATIENT_TYPE: options.get(CONF_PATIENT_TYPE, DEFAULT_PATIENT_TYPE),
+        CONF_NOTIFY: str(options.get(CONF_NOTIFY) or ""),
+        **{key: bool(options.get(key, default)) for key, default in _FEATURES.items()},
+        CONF_TIME_FORMAT: options.get(CONF_TIME_FORMAT, DEFAULT_TIME_FORMAT),
+        CONF_RESET_TIME: str(options.get(CONF_RESET_TIME, DEFAULT_RESET_TIME))[:5],
+    }
+
+
+def apply_setup(options: dict[str, Any], changes: dict[str, Any]) -> dict[str, Any]:
+    """New options with validated setup changes merged in (raises vol.Invalid)."""
+    valid = SETUP_SCHEMA(changes)
+    merged = dict(options)
+    for key, value in valid.items():
+        if key == CONF_NOTIFY:
+            value = str(value).removeprefix("notify.")
+        elif key == CONF_RESET_TIME:
+            value = str(value)[:5]
+        merged[key] = value
     return merged

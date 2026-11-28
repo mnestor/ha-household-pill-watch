@@ -17,6 +17,7 @@ export function mockHass(
     user,
     language: "en",
     states,
+    config: { time_zone: "America/New_York", components: [] },
     callWS: async (msg: any) => {
       sent.push(msg);
       const h = handlers[msg.type];
@@ -46,6 +47,7 @@ export const ENTITIES = {
   skip_buttons: { "08_00_vitamin_d": "button.sonia_skip_08_00_vitamin_d" },
   refill_buttons: { vitamin_d: "button.sonia_refill_vitamin_d" },
   supplies: { vitamin_d: "number.sonia_vitamin_d_supply" },
+  pause_switches: {} as Record<string, string>,
 };
 
 export const PATIENT = {
@@ -72,6 +74,11 @@ export const DETAIL = {
     delivery: "shadow", critical: true, travel_miles: 75, alert_zones: ["zone.home"],
     watch_device: null, caretakers: [], travels_with: null,
   },
+  setup: {
+    patient_type: "person", notify: "mobile_app_sonia_iphone", skip_buttons: false, plan_view: false,
+    pause_switches: false, streak: false, time_format: "12h", reset_time: "00:01",
+  },
+  notify_services: ["mobile_app_sonia_iphone"],
 };
 
 export function sonaStates(now = new Date("2026-11-28T14:00:00Z")) {

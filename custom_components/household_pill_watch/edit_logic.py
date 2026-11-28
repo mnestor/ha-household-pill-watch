@@ -24,6 +24,7 @@ from .const import (
     CONF_MAX_PER_DAY,
     CONF_MED_BRAND,
     CONF_MED_DOSAGE,
+    CONF_MED_STOPPED,
     CONF_MED_FULL_NAME,
     CONF_MED_NAME,
     CONF_MED_PRESCRIBED_FOR,
@@ -59,6 +60,7 @@ from .const import (
     SCHEDULE_MONTHLY,
     SCHEDULE_PRN,
     SCHEDULE_RELATIVE,
+    split_medications,
 )
 
 _TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$")
@@ -198,7 +200,7 @@ def medication_record(name: str, user_input: dict[str, Any]) -> dict[str, Any]:
     def text(key: str) -> str:
         return str(user_input.get(key, "") or "").strip()
 
-    return {
+    record = {
         CONF_MED_NAME: name,
         CONF_MED_FULL_NAME: text(CONF_MED_FULL_NAME),
         CONF_MED_STRENGTH: text(CONF_MED_STRENGTH),
@@ -206,3 +208,35 @@ def medication_record(name: str, user_input: dict[str, Any]) -> dict[str, Any]:
         CONF_MED_PRESCRIBED_FOR: text(CONF_MED_PRESCRIBED_FOR),
         CONF_MED_DOSAGE: text(CONF_MED_DOSAGE),
     }
+    if text(CONF_MED_STOPPED):  # kept only while the medication is stopped
+        record[CONF_MED_STOPPED] = text(CONF_MED_STOPPED)
+    return record
+
+
+def without_medication(
+    doses: list[dict[str, Any]], name: str
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """The doses with one medication taken out, and the doses that were
+    replaced (their entities are keyed by time + medications, so they go).
+
+    A dose that held only that medication is dropped. A dose that would now
+    match another one (same time, same remaining medications) merges into it.
+    """
+    kept: list[dict[str, Any]] = []
+    replaced: list[dict[str, Any]] = []
+    edited: list[dict[str, Any]] = []
+    for dose in doses:
+        meds = split_medications(str(dose.get(CONF_MEDS, "")))
+        if name not in meds:
+            kept.append(dose)
+            continue
+        replaced.append(dose)
+        rest = [m for m in meds if m != name]
+        if rest:
+            new = {**dose, CONF_MEDS: ", ".join(rest)}
+            kept.append(new)
+            edited.append(new)
+    for new in edited:
+        if any(d is not new and dose_key(d) == dose_key(new) for d in kept):
+            kept = [d for d in kept if d is not new]
+    return kept, replaced

@@ -213,36 +213,110 @@ async def test_supplies_and_medications(hass: HomeAssistant, hass_ws_client) -> 
     assert me.options.get("medications") == []
 
 
-async def test_reminder_and_alert_settings_by_owner(
+async def test_alerts_save_is_one_atomic_save(
     hass: HomeAssistant, hass_ws_client
 ) -> None:
     users, entries = await _household(hass)
     me = entries["Sonia"]
     sonia = await _client(hass, hass_ws_client, users["sonia"])
     msg = await sonia.call(
-        "reminder/save",
+        "alerts/save",
         entry_id=me.entry_id,
-        reminder={
-            "nag_minutes": 180,
-            "nag_interval": 15,
-            "time_format": "24h",
-            "reset_time": "03:00",
-        },
-    )
-    assert msg["success"], msg
-    msg = await sonia.call(
-        "settings/update", entry_id=me.entry_id, settings={"delivery": "live"}
+        settings={"delivery": "live", "critical": False},
+        reminder={"nag_minutes": 180, "nag_interval": 15},
     )
     assert msg["success"], msg
     await hass.async_block_till_done()
     assert me.options["nag_minutes"] == 180
-    assert me.options["time_format"] == "24h"
-    assert me.options["reset_time"] == "03:00"
+    assert me.options["nag_interval"] == 15
     assert me.options["delivery"] == "live"
+    # One bad value: nothing at all is saved.
     bad = await sonia.call(
-        "reminder/save", entry_id=me.entry_id, reminder={"nag_minutes": 1}
+        "alerts/save",
+        entry_id=me.entry_id,
+        settings={"delivery": "off"},
+        reminder={"nag_minutes": 1},
     )
     assert bad["error"]["code"] == "invalid_format"
+    assert me.options["delivery"] == "live"
+    # Display settings are not alert settings: they belong to setup (admin).
+    bad = await sonia.call(
+        "alerts/save",
+        entry_id=me.entry_id,
+        settings={},
+        reminder={"time_format": "24h"},
+    )
+    assert bad["error"]["code"] == "invalid_format"
+
+
+async def test_setup_is_read_by_managers_and_saved_by_admins_only(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    users, entries = await _household(hass)
+    cat = entries["Whiskers"]
+    hass.services.async_register("notify", "mobile_app_sonia_iphone", lambda c: None)
+    sonia = await _client(hass, hass_ws_client, users["sonia"])
+    detail = (await sonia.call("patient", entry_id=cat.entry_id))["result"]
+    assert detail["setup"] == {
+        "patient_type": "cat",
+        "notify": "x",
+        "skip_buttons": False,
+        "plan_view": False,
+        "pause_switches": False,
+        "streak": False,
+        "time_format": "12h",
+        "reset_time": "00:01",
+    }
+    assert "mobile_app_sonia_iphone" in detail["notify_services"]
+    change = {"patient_type": "dog", "notify": "mobile_app_sonia_iphone", "streak": True}
+    msg = await sonia.call("setup/save", entry_id=cat.entry_id, setup=change)
+    assert msg["error"]["code"] == "unauthorized"
+    assert cat.options["patient_type"] == "cat"
+    admin = await _client(hass, hass_ws_client, users["admin"])
+    msg = await admin.call(
+        "setup/save",
+        entry_id=cat.entry_id,
+        setup={**change, "time_format": "24h", "reset_time": "03:00"},
+    )
+    assert msg["success"], msg
+    await hass.async_block_till_done()
+    assert cat.options["patient_type"] == "dog"
+    assert cat.options["notify"] == "mobile_app_sonia_iphone"
+    assert cat.options["streak"] is True
+    assert cat.options["time_format"] == "24h"
+    assert cat.options["reset_time"] == "03:00"
+    bad = await admin.call(
+        "setup/save", entry_id=cat.entry_id, setup={"patient_type": "dragon"}
+    )
+    assert bad["error"]["code"] == "invalid_format"
+
+
+async def test_pause_switches_are_listed_per_dose_and_removed_when_turned_off(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    users, entries = await _household(hass)
+    me = entries["Sonia"]
+    admin = await _client(hass, hass_ws_client, users["admin"])
+    dose = {"time": "08:00", "meds": "Vitamin D"}
+    assert (await admin.call("dose/save", entry_id=me.entry_id, dose=dose))["success"]
+    await hass.async_block_till_done()
+    msg = await admin.call(
+        "setup/save", entry_id=me.entry_id, setup={"pause_switches": True}
+    )
+    assert msg["success"], msg
+    await hass.async_block_till_done()
+    detail = (await admin.call("patient", entry_id=me.entry_id))["result"]
+    switch = detail["entities"]["dose_switches"][0]
+    pause = detail["entities"]["pause_switches"][switch]
+    assert hass.states.get(pause) is not None
+    msg = await admin.call(
+        "setup/save", entry_id=me.entry_id, setup={"pause_switches": False}
+    )
+    assert msg["success"], msg
+    await hass.async_block_till_done()
+    assert er.async_get(hass).async_get(pause) is None
+    detail = (await admin.call("patient", entry_id=me.entry_id))["result"]
+    assert detail["entities"]["pause_switches"] == {}
 
 
 # --- fields the panel form does not send survive an edit --------------------------
@@ -322,3 +396,64 @@ async def test_place_add_without_a_location_says_so(
     msg = await sonia.call("place/add", entry_id=entries["Sonia"].entry_id)
     assert not msg["success"]
     assert msg["error"]["code"] == "no_location"
+
+
+# --- stopping or deleting a medication -------------------------------------------------
+
+
+async def test_stop_a_medication_keeps_details_and_delete_removes_them(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    users, entries = await _household(hass)
+    me = entries["Sonia"]
+    sonia = await _client(hass, hass_ws_client, users["sonia"])
+    for dose in (
+        {"time": "08:00", "meds": "Vitamin D, Magnesium"},
+        {"time": "20:00", "meds": "Vitamin D"},
+    ):
+        assert (await sonia.call("dose/save", entry_id=me.entry_id, dose=dose))[
+            "success"
+        ]
+        await hass.async_block_till_done()
+    supply = {
+        "supply_med": "Vitamin D",
+        "supply_units": 60,
+        "supply_per_dose": 1,
+        "supply_threshold": 10,
+        "supply_refill_to": 60,
+    }
+    assert (await sonia.call("supply/save", entry_id=me.entry_id, supply=supply))[
+        "success"
+    ]
+    detail = {"med_name": "Vitamin D", "strength": "2000 IU"}
+    assert (
+        await sonia.call("medication/save", entry_id=me.entry_id, medication=detail)
+    )["success"]
+    await hass.async_block_till_done()
+    reg = er.async_get(hass)
+    evening = reg.async_get_entity_id(
+        "switch", DOMAIN, f"{me.entry_id}_20_00_vitamin_d"
+    )
+    assert evening
+
+    msg = await sonia.call(
+        "medication/remove", entry_id=me.entry_id, name="Vitamin D", keep_details=True
+    )
+    assert msg["success"], msg
+    await hass.async_block_till_done()
+    assert [(d["time"], d["meds"]) for d in me.options["doses"]] == [
+        ("08:00", "Magnesium")
+    ]
+    assert me.options["supplies"] == []
+    kept = me.options["medications"][0]
+    assert kept["strength"] == "2000 IU"
+    assert kept["stopped"]  # the date it was stopped
+    assert reg.async_get(evening) is None  # its own dose is gone, with its switch
+    assert reg.async_get_entity_id(
+        "switch", DOMAIN, f"{me.entry_id}_08_00_magnesium"
+    )
+
+    msg = await sonia.call("medication/remove", entry_id=me.entry_id, name="Vitamin D")
+    assert msg["success"], msg
+    await hass.async_block_till_done()
+    assert me.options["medications"] == []

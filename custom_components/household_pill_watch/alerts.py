@@ -62,6 +62,7 @@ from .const import (
     DELIVERY_LIVE,
     DELIVERY_OFF,
     DOMAIN,
+    PANEL_URL,
     SERVICE_SKIP_TODAY,
     TARGET_BOTH,
     TARGET_PHONE,
@@ -525,7 +526,13 @@ class PatientAlerts:
         when = _parse(attrs.get("scheduled_at"))
         fmt = "%H:%M" if attrs.get("time_format") == "24h" else "%-I:%M %p"
         clock = when.strftime(fmt) if when else str(attrs.get("dose_time", ""))
-        data: dict[str, Any] = {"tag": tag, "group": DOMAIN}
+        link = f"/{PANEL_URL}?entry={self.entry.entry_id}"
+        data: dict[str, Any] = {
+            "tag": tag,
+            "group": DOMAIN,
+            "url": link,  # iOS
+            "clickAction": link,  # Android
+        }
         actions = [
             {"action": f"{ACTION_TAKEN}{dose.entity_id}", "title": "Taken"},
             {"action": f"{ACTION_SKIP}{dose.entity_id}", "title": "Skip"},

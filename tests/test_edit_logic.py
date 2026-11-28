@@ -158,3 +158,22 @@ def test_medication_record(el):
         "prescribed_for": "",
         "dosage": "",
     }
+
+
+def test_without_medication_edits_or_drops_each_dose(el):
+    without_medication = el.without_medication
+    doses = [
+        {"time": "08:00", "meds": "Vitamin D, Magnesium"},
+        {"time": "20:00", "meds": "Vitamin D"},
+        {"time": "08:00", "meds": "Magnesium & Zinc"},
+        {"time": "08:00", "meds": "Magnesium"},
+    ]
+    kept, replaced = without_medication(doses, "Vitamin D")
+    # The 08:00 dose loses it and would now duplicate the last one, so it merges
+    # into it; the 20:00 dose held nothing else and goes.
+    assert kept == [
+        {"time": "08:00", "meds": "Magnesium & Zinc"},
+        {"time": "08:00", "meds": "Magnesium"},
+    ]
+    assert replaced == [doses[0], doses[1]]
+    assert without_medication(doses, "Aspirin") == (doses, [])

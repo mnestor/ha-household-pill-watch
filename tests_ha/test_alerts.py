@@ -221,3 +221,14 @@ async def test_unskip_today_service_undoes_a_skip(hass: HomeAssistant, freezer) 
     state = hass.states.get(SWITCH)
     assert state.attributes["skipped_today"] is False
     assert state.state == "off"
+
+
+async def test_notification_opens_that_person_in_the_panel(
+    hass: HomeAssistant, freezer
+) -> None:
+    sent = async_mock_service(hass, "notify", "mobile_app_mike_iphone")
+    entry = await _setup(hass, freezer, "live")
+    await _tick(hass, freezer, "2026-11-28 20:00:30-05:00")
+    link = f"/household-pill-watch?entry={entry.entry_id}"
+    assert sent[0].data["data"]["url"] == link
+    assert sent[0].data["data"]["clickAction"] == link

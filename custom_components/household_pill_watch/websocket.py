@@ -25,6 +25,7 @@ from .const import (
     CONF_DOSE_UNITS,
     CONF_DOSES,
     CONF_MED_NAME,
+    CONF_MED_STOPPED,
     CONF_MEDICATIONS,
     CONF_MEDS,
     CONF_NAG_INTERVAL,
@@ -56,23 +57,25 @@ from .edit_logic import (
     keep_unsent,
     medication_record,
     supply_record,
+    without_medication,
 )
 from .entity_cleanup import (
     prune_dose_entities,
+    prune_feature_entities,
     prune_stale_dose_entities,
     prune_supply_entities,
 )
-from .settings import apply_settings, current_settings
+from .settings import apply_settings, apply_setup, current_settings, current_setup
 
 ERR_DUPLICATE = "duplicate"
 ERR_NO_LOCATION = "no_location"
 _ENTRY = {vol.Required("entry_id"): str}
 _HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$")
 
+# Reminder timing a manager may change. Time format and the daily reset are
+# setup (administrators only): a misplaced reset can wipe a day's marks.
 REMINDER_SCHEMA = vol.Schema(
     {
-        vol.Optional(CONF_TIME_FORMAT): vol.In(["12h", "24h"]),
-        vol.Optional(CONF_RESET_TIME): vol.All(str, vol.Match(_HHMM)),
         vol.Optional(CONF_NAG_MINUTES): vol.All(vol.Coerce(int), vol.Range(5, 720)),
         vol.Optional(CONF_NAG_INTERVAL): vol.All(vol.Coerce(int), vol.Range(5, 120)),
     },
@@ -91,7 +94,8 @@ def async_register(hass: HomeAssistant) -> None:
         ws_supply_remove,
         ws_medication_save,
         ws_medication_remove,
-        ws_reminder_save,
+        ws_alerts_save,
+        ws_setup_save,
         ws_get_settings,
         ws_update_settings,
         ws_place_add,
@@ -153,6 +157,8 @@ def _entities(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
     buttons and supply numbers, so the panel can show live state."""
     roles: dict[str, Any] = {role: None for role in _ROLES}
     dose_switches, skip_buttons, refill_buttons, supplies = [], {}, {}, {}
+    by_rest: dict[str, str] = {}
+    pauses: dict[str, str] = {}
     eid = entry.entry_id
     for e in er.async_entries_for_config_entry(er.async_get(hass), eid):
         uid = str(e.unique_id)
@@ -160,8 +166,11 @@ def _entities(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
             if e.domain == domain and uid == f"{eid}{suffix}":
                 roles[role] = e.entity_id
         rest = uid.removeprefix(f"{eid}_")
-        if e.domain == "switch" and not rest.startswith(("pause_", "skip_next")):
+        if e.domain == "switch" and rest.startswith("pause_"):
+            pauses[rest.removeprefix("pause_")] = e.entity_id
+        elif e.domain == "switch" and not rest.startswith("skip_next"):
             dose_switches.append(e.entity_id)
+            by_rest[rest] = e.entity_id
         elif e.domain == "button" and rest.startswith("skiptoday_"):
             skip_buttons[rest.removeprefix("skiptoday_")] = e.entity_id
         elif e.domain == "button" and rest.startswith("refill_"):
@@ -171,6 +180,12 @@ def _entities(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
     roles.update(
         {
             "dose_switches": sorted(dose_switches),
+            # dose switch -> its pause switch (only with the pause feature on)
+            "pause_switches": {
+                by_rest[rest]: pause
+                for rest, pause in pauses.items()
+                if rest in by_rest
+            },
             "skip_buttons": skip_buttons,
             "refill_buttons": refill_buttons,
             "supplies": supplies,
@@ -223,6 +238,8 @@ def ws_patient(hass, connection, msg) -> None:
                 CONF_NAG_INTERVAL: o.get(CONF_NAG_INTERVAL, DEFAULT_NAG_INTERVAL),
             },
             "settings": current_settings(dict(o)),
+            "setup": current_setup(dict(o)),
+            "notify_services": sorted(hass.services.async_services().get("notify", {})),
             "entities": _entities(hass, entry),
         },
     )
@@ -394,19 +411,42 @@ def ws_medication_save(hass, connection, msg) -> None:
         vol.Required("type"): f"{DOMAIN}/medication/remove",
         **_ENTRY,
         vol.Required("name"): str,
+        vol.Optional("keep_details", default=False): bool,
     }
 )
 @callback
 def ws_medication_remove(hass, connection, msg) -> None:
+    """Stop or delete a medication everywhere: it is taken out of every dose
+    (a dose that held nothing else goes), its supply is no longer tracked, and
+    its details are deleted, or kept and marked stopped with keep_details."""
     if (entry := _entry_for(hass, connection, msg)) is None:
         return
-    meds = [
-        m
-        for m in entry.options.get(CONF_MEDICATIONS) or []
-        if m.get(CONF_MED_NAME) != msg["name"]
-    ]
-    _save(hass, entry, {**entry.options, CONF_MEDICATIONS: meds})
-    connection.send_result(msg["id"], {"medications": meds})
+    name = msg["name"]
+    o = entry.options
+    doses, replaced = without_medication(list(o.get(CONF_DOSES) or []), name)
+    for dose in replaced:
+        prune_dose_entities(hass, entry, dose)
+    supplies = []
+    for supply in o.get(CONF_SUPPLIES) or []:
+        if supply.get(CONF_SUPPLY_MED) == name:
+            prune_supply_entities(hass, entry, supply)
+        else:
+            supplies.append(supply)
+    details = list(o.get(CONF_MEDICATIONS) or [])
+    meds = [m for m in details if m.get(CONF_MED_NAME) != name]
+    if msg["keep_details"]:
+        old = next((m for m in details if m.get(CONF_MED_NAME) == name), {})
+        record = medication_record(name, old)
+        record[CONF_MED_STOPPED] = dt_util.now().date().isoformat()
+        meds.append(record)
+    _save(
+        hass,
+        entry,
+        {**o, CONF_DOSES: doses, CONF_SUPPLIES: supplies, CONF_MEDICATIONS: meds},
+    )
+    connection.send_result(
+        msg["id"], {"doses": doses, "supplies": supplies, "medications": meds}
+    )
 
 
 # --- reminder and alert settings ---------------------------------------------------------
@@ -414,23 +454,55 @@ def ws_medication_remove(hass, connection, msg) -> None:
 
 @websocket_api.websocket_command(
     {
-        vol.Required("type"): f"{DOMAIN}/reminder/save",
+        vol.Required("type"): f"{DOMAIN}/alerts/save",
         **_ENTRY,
+        vol.Required("settings"): dict,
         vol.Required("reminder"): dict,
     }
 )
 @callback
-def ws_reminder_save(hass, connection, msg) -> None:
-    """Latest-dose window, nag interval, time format, daily reset."""
+def ws_alerts_save(hass, connection, msg) -> None:
+    """The Alerts tab in one save: delivery, places, travel and watch together
+    with the reminder timing. Nothing is saved unless all of it is valid."""
     if (entry := _entry_for(hass, connection, msg)) is None:
         return
     try:
-        changes = REMINDER_SCHEMA(msg["reminder"])
+        options = apply_settings(dict(entry.options), msg["settings"])
+        options.update(REMINDER_SCHEMA(msg["reminder"]))
     except vol.Invalid as err:
         _invalid(connection, msg, str(err))
         return
-    _save(hass, entry, {**entry.options, **changes})
-    connection.send_result(msg["id"], changes)
+    _save(hass, entry, options)
+    connection.send_result(msg["id"], current_settings(options))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/setup/save",
+        **_ENTRY,
+        vol.Required("setup"): dict,
+    }
+)
+@callback
+def ws_setup_save(hass, connection, msg) -> None:
+    """Type, notify target, optional features, time format and daily reset.
+    Administrators only: these add or remove entities and move the day's reset."""
+    if not connection.user.is_admin:
+        connection.send_error(
+            msg["id"], websocket_api.ERR_UNAUTHORIZED, "Only an administrator can"
+        )
+        return
+    if (entry := _entry_for(hass, connection, msg)) is None:
+        return
+    old = dict(entry.options)
+    try:
+        options = apply_setup(old, msg["setup"])
+    except vol.Invalid as err:
+        _invalid(connection, msg, str(err))
+        return
+    prune_feature_entities(hass, entry, old, options)
+    _save(hass, entry, options)
+    connection.send_result(msg["id"], current_setup(options))
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/settings/get"})

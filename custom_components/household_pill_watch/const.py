@@ -20,6 +20,7 @@ EVENT_SUPPLY_REFILL = f"{DOMAIN}_supply_refill"
 # Services.
 SERVICE_MARK_GIVEN = "mark_given"  # mark a dose given, optionally at a set time
 SERVICE_LOG_DOSE = "log_dose"  # log an as-needed (PRN) dose, optionally at a set time
+PANEL_URL = "household-pill-watch"  # the sidebar panel's path
 SERVICE_UNSKIP_TODAY = "unskip_today"  # undo a skip made by mistake
 SERVICE_SKIP_TODAY = "skip_today"  # skip a dose for the day (not taken, no decrement)
 SERVICE_SNOOZE = "snooze"  # defer a dose's reminder for a delay ("remind me later")
@@ -135,6 +136,7 @@ CONF_MED_STRENGTH = "strength"
 CONF_MED_BRAND = "brand"
 CONF_MED_PRESCRIBED_FOR = "prescribed_for"
 CONF_MED_DOSAGE = "dosage"
+CONF_MED_STOPPED = "stopped"  # date a medication was stopped (details kept)
 
 # Weekday codes, indexed by Python datetime.weekday() (Mon=0 .. Sun=6).
 WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]

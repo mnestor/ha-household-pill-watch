@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.10.0
+
+The panel redesigned for a phone (see DESIGN.md), plus fixes from review.
+
+- Fixed: with only one person or pet set up, every save threw the browser out to the default dashboard. The panel was removed and re-added while the entry reloaded; it now stays registered until the last one is deleted.
+- Rows stack on a phone: time and status, then the medication name on its own wrapping line, then 44 px buttons. Side by side from 600 px.
+- Today: only due and missed doses get the filled "Mark taken" ("Mark given" for pets); Skip asks in the row; paused doses offer Resume; a strip says so when reminders are off or in test mode.
+- Deleting lives inside each editor, apart from Save, and asks in place. No browser pop-ups.
+- Medications can be stopped (taken out of every dose, supply no longer tracked, details kept and marked stopped) or deleted. `medication/remove` takes `keep_details`.
+- Alerts tab grouped into Delivery, Send reminders to, Where and Timing, with plain-language help and one atomic save (`alerts/save` replaces `reminder/save`). "Shadow" reads "Test mode".
+- Phone, watch or both is chosen on the Alerts tab. The watch picker offers only Apple Watches, not the iPhone or the Wrist Assistant hub.
+- New Setup tab for administrators: type, who to notify, optional features, time format and daily reset (`setup/save`). The Configure dialog is now only Person and phone.
+- One person or pet to manage opens directly. Tapping a reminder opens that person in the panel.
+- Leaving an edited form asks to save, discard or keep editing.
+- Editing a supply shows the live count and corrects the counter when changed.
+- The panel has Home Assistant's menu button, tab semantics for screen readers, visible focus, and button labels that stay readable in any theme.
+
 ## 0.9.0
 
 From a UX audit of the panel, notifications and Configure dialog.

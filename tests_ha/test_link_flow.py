@@ -93,9 +93,6 @@ async def test_options_link_changes_phone(hass: HomeAssistant) -> None:
     )
     entry.add_to_hass(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"next_step_id": "link"}
-    )
     assert result["step_id"] == "link"
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {CONF_PERSON: person}
@@ -119,9 +116,6 @@ async def test_options_link_can_unlink(hass: HomeAssistant) -> None:
     )
     entry.add_to_hass(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"next_step_id": "link"}
-    )
     result = await hass.config_entries.options.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert CONF_PERSON not in entry.options
@@ -129,16 +123,15 @@ async def test_options_link_can_unlink(hass: HomeAssistant) -> None:
 
 
 
-async def test_configure_only_offers_admin_setup(hass: HomeAssistant) -> None:
-    """Doses, supplies, medications, alerts and pet care live in the panel; the
-    Configure dialog keeps what only an admin sets up."""
+async def test_configure_is_only_person_and_phone(hass: HomeAssistant) -> None:
+    """Everything else, admin setup included, is managed in the panel."""
     entry = MockConfigEntry(
         domain=DOMAIN, data={"patient": "Mike"}, options={"doses": [], "notify": "x"}
     )
     entry.add_to_hass(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    assert result["type"] is FlowResultType.MENU
-    assert list(result["menu_options"]) == ["link", "settings"]
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "link"
     flow = hass.config_entries.options._progress[result["flow_id"]]
-    for step in ("doses", "supplies", "med_details", "alerts", "pet_care", "add_dose"):
+    for step in ("settings", "doses", "supplies", "alerts", "pet_care"):
         assert not hasattr(flow, f"async_step_{step}")

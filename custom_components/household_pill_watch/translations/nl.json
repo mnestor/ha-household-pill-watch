@@ -22,36 +22,6 @@
     }
   },
   "options": {
-    "step": {
-      "init": {
-        "title": "Medicijnen beheren",
-        "menu_options": {
-          "settings": "Meldingsinstellingen"
-        }
-      },
-      "settings": {
-        "title": "Meldingsinstellingen",
-        "description": "Soort patiënt soort, wie dient een melding te ontvangen, tijdsnotatie, wanneer een nieuwe dag begint en hoe snel meldingen worden herhaald.",
-        "data": {
-          "patient_type": "Soort patiënt",
-          "notify": "Ontvanger van meldingen (persoon of groep)",
-          "time_format": "Tijdsnotatie",
-          "reset_time": "Dagelijkse resettijd",
-          "nag_minutes": "Herinneringsvenster (hoeveelheid minuten na de dosis)",
-          "nag_interval": "Herinnering herhalen om de (minuten)",
-          "skip_buttons": "Knoppen om één dosering over te slaan",
-          "plan_view": "Medicijndoosplanning",
-          "pause_switches": "Pauzeschakelaars",
-          "streak": "Reeks dagen met correcte inname"
-        },
-        "data_description": {
-          "nag_interval": "Gebruik een veelvoud van 5. elke vijf minuten wordt er voor een melding gekeken, andere waardes zullen minder consistent verstuurd worden.",
-          "skip_buttons": "Voeg een knop toe aan doseringen met twee of meer medicijnen om een individueel medicijn over te slaan. De voorraad van het overgeslagen medicijn wordt niet verminderd. Standaard uitgeschakeld.",
-          "plan_view": "Maak een dagplanning om een medicijndoos te vullen. Dit bevat een planningssensor en een getal om dagen te kiezen (0 = vandaag). De meegeleverde dashboards tonen per dag de medicijnen en hoeveelheden voor elk tijdstip. Standaard uitgeschakeld.",
-          "pause_switches": "Voeg aan alle geplande doseringen een pauzeschakelaar toe. Wanneer deze is inschakelt worden de herinneringen onderbroken. Deze dosering telt niet als gemist en er wordt geen voorraad verminderd. Deze schakelaar wordt niet vanuit zichzelf uitgeschakelt, dit verschilt van ‘vandaag overslaan’, wat enkel één dag geldt. Standaard uitgeschakeld.",
-          "streak": "Voeg per patiënt een sensor toe voor het aantal opeenvolgende dagen waarop alle geplande doseringen zijn ingenomen. Dit bevat de langste reeks, de laatste gemiste dag en het innamepercentage over de afgelopen 30 dagen. Een overgeslagen dosering behoudt de reeks maar verlaagt het percentage; een gemiste dosering onderbreekt de reeks. Standaard uitgeschakeld."
-        }
-      }
-    }
+    "step": {}
   }
 }

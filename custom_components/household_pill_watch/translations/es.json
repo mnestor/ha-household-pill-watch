@@ -22,28 +22,6 @@
     }
   },
   "options": {
-    "step": {
-      "init": {
-        "title": "Gestionar medicamentos",
-        "menu_options": {
-          "settings": "Ajustes de los recordatorios"
-        }
-      },
-      "settings": {
-        "title": "Ajustes de los recordatorios",
-        "description": "Tipo de paciente, quién recibirá las notificaciones, formato de hora, cuándo se reinician las dosis del día y cómo se repiten los recordatorios.",
-        "data": {
-          "patient_type": "Tipo de paciente",
-          "notify": "Destinatario de las notificaciones (persona o grupo)",
-          "time_format": "Formato de hora",
-          "reset_time": "Hora de reinicio diario",
-          "nag_minutes": "Ventana de recordatorios (minutos después de la dosis)",
-          "nag_interval": "Repetir recordatorio cada (minutos)"
-        },
-        "data_description": {
-          "nag_interval": "Utiliza un múltiplo de 5; los recordatorios se evalúan cada 5 minutos, por lo que otros valores hacen que la repetición sea menos uniforme."
-        }
-      }
-    }
+    "step": {}
   }
 }

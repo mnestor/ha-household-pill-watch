@@ -22,7 +22,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
 from .alerts import DATA_ALERTS, PatientAlerts
-from .panel import async_register_panel, async_unregister_panel
+from .panel import async_register_panel, async_remove_panel_if_unused
 from .websocket import async_register as websocket_register
 from .clock_runtime import DATA_CLOCKS, async_notify_zone_change
 from .const import (
@@ -74,7 +74,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     alerts.start()
     entry.async_on_unload(alerts.stop)
     if "frontend" in hass.config.components and getattr(hass, "http", None):
-        await async_register_panel(hass, entry.entry_id)
+        await async_register_panel(hass)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     _check_supply_issues(hass, entry)
     return True
@@ -87,7 +87,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.data.get(DATA_CLOCKS, {}).pop(entry.entry_id, None)
         hass.data.get(DATA_ALERTS, {}).pop(entry.entry_id, None)
         hass.data.get(DATA_CLOCK_REFRESH, {}).pop(entry.entry_id, None)
-        async_unregister_panel(hass, entry.entry_id)
     return unloaded
 
 
@@ -166,6 +165,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     await _given_store(hass, entry.entry_id).async_remove()
     await _clock_store(hass, entry.entry_id).async_remove()
     await Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.places").async_remove()
+    async_remove_panel_if_unused(hass)
     registry = ir.async_get(hass)
     prefix = f"supply_no_dose_{entry.entry_id}_"
     for dom, issue_id in list(registry.issues):

@@ -22,28 +22,6 @@
     }
   },
   "options": {
-    "step": {
-      "init": {
-        "title": "Gérer les médicaments",
-        "menu_options": {
-          "settings": "Paramètres de rappel"
-        }
-      },
-      "settings": {
-        "title": "Paramètres de rappel",
-        "description": "Type de patient, qui notifier, affichage de l'heure, quand les prises se réinitialisent pour la journée, et la fréquence de relance des rappels.",
-        "data": {
-          "patient_type": "Type de patient",
-          "notify": "Cible de notification (personne ou groupe)",
-          "time_format": "Format de l'heure",
-          "reset_time": "Heure de réinitialisation quotidienne",
-          "nag_minutes": "Fenêtre de relance (minutes après la prise)",
-          "nag_interval": "Relancer toutes les (minutes)"
-        },
-        "data_description": {
-          "nag_interval": "Utilisez un multiple de 5 ; les rappels sont évalués toutes les 5 minutes, donc d'autres valeurs relancent de façon moins régulière."
-        }
-      }
-    }
+    "step": {}
   }
 }

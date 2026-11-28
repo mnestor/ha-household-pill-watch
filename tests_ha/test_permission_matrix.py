@@ -2,6 +2,7 @@
 
 listed:  returns only the patients the caller may manage (no entry_id).
 manage:  takes an entry_id; refused unless the caller may manage that patient.
+admin:   takes an entry_id; refused unless the caller is an administrator.
 A new command must be added here deliberately, with its tier.
 """
 
@@ -21,7 +22,8 @@ TIERS = {
     "supply/remove": "manage",
     "medication/save": "manage",
     "medication/remove": "manage",
-    "reminder/save": "manage",
+    "alerts/save": "manage",
+    "setup/save": "admin",
     "settings/update": "manage",
     "place/add": "manage",
     "place/remove": "manage",
@@ -33,7 +35,8 @@ PAYLOADS = {
     "supply/remove": {"med": "X"},
     "medication/save": {"medication": {"med_name": "X"}},
     "medication/remove": {"name": "X"},
-    "reminder/save": {"reminder": {}},
+    "alerts/save": {"settings": {}, "reminder": {}},
+    "setup/save": {"setup": {"patient_type": "dog"}},
     "settings/update": {"settings": {}},
     "place/remove": {"index": 0},
 }
@@ -53,7 +56,7 @@ async def test_registered_commands_match_the_matrix(hass: HomeAssistant) -> None
     assert registered == set(TIERS)
 
 
-@pytest.mark.parametrize("command", [c for c, t in TIERS.items() if t == "manage"])
+@pytest.mark.parametrize("command", [c for c, t in TIERS.items() if t != "listed"])
 async def test_manage_commands_refuse_other_patients(
     hass: HomeAssistant, hass_ws_client, command: str
 ) -> None:
@@ -84,3 +87,4 @@ async def test_manage_commands_refuse_other_patients(
     assert not msg["success"]
     assert msg["error"]["code"] == "unauthorized"
     assert sonia_entry.options["doses"] == []
+    assert "patient_type" not in sonia_entry.options

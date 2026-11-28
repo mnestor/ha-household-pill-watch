@@ -22,28 +22,6 @@
     }
   },
   "options": {
-    "step": {
-      "init": {
-        "title": "Gestisci farmaci",
-        "menu_options": {
-          "settings": "Impostazioni promemoria"
-        }
-      },
-      "settings": {
-        "title": "Impostazioni promemoria",
-        "description": "Tipo di paziente, chi notificare, formato orario, quando le dosi si azzerano per il giorno e come insistono i promemoria.",
-        "data": {
-          "patient_type": "Tipo di paziente",
-          "notify": "Destinatario notifica (persona o gruppo)",
-          "time_format": "Formato orario",
-          "reset_time": "Orario di azzeramento giornaliero",
-          "nag_minutes": "Finestra di insistenza (minuti dopo la dose)",
-          "nag_interval": "Ripeti insistenza ogni (minuti)"
-        },
-        "data_description": {
-          "nag_interval": "Usa un multiplo di 5; i promemoria vengono valutati con un ciclo di 5 minuti, quindi altri valori causano un'insistenza meno regolare."
-        }
-      }
-    }
+    "step": {}
   }
 }
