@@ -1107,7 +1107,6 @@ export class HouseholdPillWatchPanel extends LitElement {
             </div>
             ${open
               ? html`<div class="editor"><h3 tabindex="-1">Edit dose</h3>
-                  <div class="meta">Changing the time or the medications starts this dose's history again.</div>
                   ${form()}
                   ${this.formFooter("Save dose", () => this.saveDose(), this.cancelEdit)}
                   ${this.removal("delete-dose", "Delete this dose",

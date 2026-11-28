@@ -33,6 +33,7 @@ from homeassistant.util import slugify
 from .alerts import DATA_ALERTS, PatientAlertsSensor
 from .clock_sensors import clock_sensors
 from .clock_runtime import entity_local, entity_now, entity_track_patient_time
+from .edit_logic import dose_ident
 from .const import (
     device_info,
     CONF_DOSES,
@@ -88,11 +89,14 @@ async def async_setup_entry(
             continue
         time = str(dose[CONF_TIME])[:5]
         meds = str(dose[CONF_MEDS])
-        entities.append(MedicationLastTakenSensor(entry, patient, time, meds))
+        ident = dose_ident(dose)
+        entities.append(MedicationLastTakenSensor(entry, patient, time, meds, ident))
         entities.append(
-            MedicationDosesTodaySensor(entry, patient, time, meds, reset_time)
+            MedicationDosesTodaySensor(entry, patient, time, meds, reset_time, ident)
         )
-        entities.append(MedicationDaysThisMonthSensor(entry, patient, time, meds))
+        entities.append(
+            MedicationDaysThisMonthSensor(entry, patient, time, meds, ident)
+        )
     # Adherence streak (opt-in): consecutive days every scheduled dose was taken.
     if entry.options.get(CONF_STREAK):
         entities.append(MedicationStreakSensor(entry, patient, doses, reset_time))
@@ -175,13 +179,20 @@ class MedicationLastTakenSensor(RestoreSensor):
     _attr_device_class = SensorDeviceClass.TIMESTAMP
     _attr_icon = "mdi:history"
 
-    def __init__(self, entry: ConfigEntry, patient: str, time: str, meds: str) -> None:
+    def __init__(
+        self,
+        entry: ConfigEntry,
+        patient: str,
+        time: str,
+        meds: str,
+        ident: str | None = None,
+    ) -> None:
         self._patient = patient
         self._meds = meds
         self._value: datetime | None = None
         self._attr_name = f"{meds} last taken"
         self._attr_unique_id = (
-            f"{entry.entry_id}_lasttaken_{slugify(time + '_' + meds)}"
+            f"{entry.entry_id}_lasttaken_{ident or slugify(time + '_' + meds)}"
         )
         self._attr_device_info = device_info(entry.entry_id, patient)
 
@@ -231,7 +242,13 @@ class MedicationDosesTodaySensor(RestoreSensor):
     _attr_native_unit_of_measurement = "doses"
 
     def __init__(
-        self, entry: ConfigEntry, patient: str, time: str, meds: str, reset_time: str
+        self,
+        entry: ConfigEntry,
+        patient: str,
+        time: str,
+        meds: str,
+        reset_time: str,
+        ident: str | None = None,
     ) -> None:
         self._patient = patient
         self._meds = meds
@@ -240,7 +257,7 @@ class MedicationDosesTodaySensor(RestoreSensor):
         self._period: str | None = None
         self._attr_name = f"{meds} doses today"
         self._attr_unique_id = (
-            f"{entry.entry_id}_dosestoday_{slugify(time + '_' + meds)}"
+            f"{entry.entry_id}_dosestoday_{ident or slugify(time + '_' + meds)}"
         )
         self._attr_device_info = device_info(entry.entry_id, patient)
 
@@ -323,13 +340,20 @@ class MedicationDaysThisMonthSensor(RestoreSensor):
     _attr_icon = "mdi:calendar-check"
     _attr_native_unit_of_measurement = "days"
 
-    def __init__(self, entry: ConfigEntry, patient: str, time: str, meds: str) -> None:
+    def __init__(
+        self,
+        entry: ConfigEntry,
+        patient: str,
+        time: str,
+        meds: str,
+        ident: str | None = None,
+    ) -> None:
         self._patient = patient
         self._meds = meds
         self._days: set[str] = set()
         self._attr_name = f"{meds} days this month"
         self._attr_unique_id = (
-            f"{entry.entry_id}_daysmonth_{slugify(time + '_' + meds)}"
+            f"{entry.entry_id}_daysmonth_{ident or slugify(time + '_' + meds)}"
         )
         self._attr_device_info = device_info(entry.entry_id, patient)
 

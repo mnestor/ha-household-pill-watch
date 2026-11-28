@@ -7,6 +7,8 @@
 - Snooze works again: `household_pill_watch.snooze` takes the reminder off the screen and keeps it quiet until the snooze ends. It had done nothing since the blueprints were replaced.
 - A refill is applied directly to the supply and answers with the new count, instead of being broadcast and hoped for; one tapped while the entry is reloading says "Not ready yet" instead of being confirmed and lost.
 - The panel redraws only when one of its own entities changes, not on every state change in the house.
+- A dose is now the same dose when its time or medications change. Each dose has an id, given when it is created, and its entities are keyed by that instead of by its time and medication names. Changing a dose no longer deletes and recreates its entities, so its history, and today's "taken" mark and supply count, are kept. Existing doses get as their id exactly the key they already had, so nothing about them changes.
+- A dose deleted while marked taken no longer leaves that mark for a new dose created later with the same time and name.
 
 ## 0.14.1
 

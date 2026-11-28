@@ -203,8 +203,9 @@ class PatientAlerts:
             e.entity_id
             for e in er.async_entries_for_config_entry(reg, self.entry.entry_id)
             if e.domain == "switch"
-            and not str(e.unique_id).endswith("_skip_next")
-            and "_pause_" not in str(e.unique_id)
+            and not str(e.unique_id)
+            .removeprefix(f"{self.entry.entry_id}_")
+            .startswith(("skip_next", "pause_"))
         ]
         self._was_in_zone = self.in_zone()
         self._unsubs.append(async_track_time_interval(self.hass, self._on_tick, _TICK))

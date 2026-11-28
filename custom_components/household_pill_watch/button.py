@@ -30,6 +30,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import slugify
 
 from .clock_runtime import entity_local, entity_now
+from .edit_logic import dose_ident
 from .const import (
     device_info,
     CONF_DOSES,
@@ -87,6 +88,7 @@ async def async_setup_entry(
             str(dose[CONF_MEDS]),
             dose.get(CONF_DOSE_UNITS),
             dose_amounts(dose, entry.options.get(CONF_GROUPS)),
+            dose_ident(dose),
         )
         for dose in doses
         if (dose.get(CONF_SCHEDULE_TYPE) or "") == SCHEDULE_PRN
@@ -99,7 +101,11 @@ async def async_setup_entry(
     if entry.options.get(CONF_PERSON):
         entities.extend(
             MedicationDoseSkipTodayButton(
-                entry, patient, str(dose[CONF_TIME])[:5], str(dose[CONF_MEDS])
+                entry,
+                patient,
+                str(dose[CONF_TIME])[:5],
+                str(dose[CONF_MEDS]),
+                dose_ident(dose),
             )
             for dose in doses
             if (dose.get(CONF_SCHEDULE_TYPE) or "")
@@ -180,6 +186,7 @@ class MedicationLogDoseButton(ButtonEntity):
         meds: str,
         dose_units: float = 0,
         amounts: dict[str, float] | None = None,
+        ident: str | None = None,
     ) -> None:
         self._patient = patient
         self._meds = meds
@@ -187,7 +194,9 @@ class MedicationLogDoseButton(ButtonEntity):
         # How many of each medication one logged dose uses, where stated.
         self._amounts = dict(amounts or {})
         self._attr_name = f"Log {meds} dose"
-        self._attr_unique_id = f"{entry.entry_id}_logdose_{slugify(time + '_' + meds)}"
+        self._attr_unique_id = (
+            f"{entry.entry_id}_logdose_{ident or slugify(time + '_' + meds)}"
+        )
         self._attr_device_info = device_info(entry.entry_id, patient)
 
     async def async_press(self) -> None:
@@ -227,8 +236,15 @@ class MedicationDoseSkipTodayButton(ButtonEntity):
     _attr_has_entity_name = True
     _attr_icon = "mdi:debug-step-over"
 
-    def __init__(self, entry: ConfigEntry, patient: str, time: str, meds: str) -> None:
-        base = slugify(time + "_" + meds)
+    def __init__(
+        self,
+        entry: ConfigEntry,
+        patient: str,
+        time: str,
+        meds: str,
+        ident: str | None = None,
+    ) -> None:
+        base = ident or slugify(time + "_" + meds)
         self._parent_unique_id = f"{entry.entry_id}_{base}"
         self._attr_name = f"Skip {time} ({meds})"
         self._attr_unique_id = f"{entry.entry_id}_skiptoday_{base}"

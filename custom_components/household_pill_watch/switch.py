@@ -21,7 +21,6 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.restore_state import ExtraStoredData, RestoreEntity
 from homeassistant.helpers.storage import Store
-from homeassistant.util import slugify
 
 from .clock_runtime import (
     async_track_patient_time,
@@ -31,11 +30,13 @@ from .clock_runtime import (
     entity_entry_id,
     get_clock,
 )
+from .edit_logic import dose_ident
 from .dose_logic import DoseSlot, deadline_at, is_missed
 from .skip_next import SkipNextSwitch
 from .patient_clock import resolve_scheduled_at
 from .pet_runtime import entity_boarded
 from .const import (
+    CONF_DOSE_CREATED,
     device_info,
     CONF_ANCHOR_DATE,
     CONF_ASK_UNITS,
@@ -186,6 +187,14 @@ async def async_setup_entry(
             pause_switch = MedicationDosePauseSwitch(entry, patient, dose, dose_switch)
             dose_switch.register_pause_switch(pause_switch)
             entities.append(pause_switch)
+    # Forget the marks of doses that no longer exist, so a later dose given
+    # the same id does not start out "taken".
+    owned = {s.unique_id for s in dose_switches}
+    stale = [key for key in given_state if key not in owned]
+    if stale:
+        for key in stale:
+            del given_state[key]
+        await _save_given()
     # Fork: one Skip-next switch per patient with scheduled doses.
     skip_next = SkipNextSwitch(entry, patient, dose_switches) if dose_switches else None
     if skip_next is not None:
@@ -304,6 +313,7 @@ class MedicationDoseSwitch(SwitchEntity, RestoreEntity):
         # How many of each medication (its own, and those of a group it uses),
         # where stated; a supply counts down by this instead of its default.
         self._amounts = dose_amounts(dose, entry.options.get(CONF_GROUPS))
+        self._created = dt_util.parse_datetime(str(dose.get(CONF_DOSE_CREATED) or ""))
         # Optional per-dose consumption override (0 = use the supply default).
         self._dose_units = float(dose.get(CONF_DOSE_UNITS) or 0)
         # Opt-in: honour an amount chosen at mark time (for a varying-dose med).
@@ -349,14 +359,13 @@ class MedicationDoseSwitch(SwitchEntity, RestoreEntity):
         # A relative chain's switches share the same time+meds, so each occurrence
         # gets a position suffix to stay a distinct entity, and a leg records the
         # id of the dose before it to read that dose's give time for its own due.
-        id_base = slugify(self._time + "_" + self._meds)
+        id_base = dose_ident(dose)
         if self._relative:
             id_base_rel = f"{id_base}_r{self._position}"
         else:
             id_base_rel = id_base
         self._pred_unique_id = (
-            f"{entry.entry_id}_{slugify(self._time + '_' + self._meds)}_r"
-            f"{self._position - 1}"
+            f"{entry.entry_id}_{id_base}_r" f"{self._position - 1}"
             if self._relative and self._position > 0
             else None
         )
@@ -643,9 +652,17 @@ class MedicationDoseSwitch(SwitchEntity, RestoreEntity):
         """Restore the given/not-given state and give-time across restarts."""
         await super().async_added_to_hass()
         last_state = await self.async_get_last_state()
+        restored = await self.async_get_last_extra_data()
+        if (
+            last_state is not None
+            and self._created is not None
+            and last_state.last_updated < self._created
+        ):
+            # Left behind by an earlier dose with this name, since deleted. A
+            # new dose starts not taken.
+            last_state = restored = None
         if last_state is not None:
             self._attr_is_on = last_state.state == "on"
-        restored = await self.async_get_last_extra_data()
         if restored is not None:
             self._given_at = restored.as_dict().get("given_at")
         # The crash-safe store is authoritative when it has a record for this
@@ -942,9 +959,7 @@ class MedicationDosePauseSwitch(SwitchEntity):
         self._time = str(dose[CONF_TIME])[:5]
         meds = str(dose[CONF_MEDS])
         self._attr_name = f"Pause {self._time} {meds}"
-        self._attr_unique_id = (
-            f"{entry.entry_id}_pause_{slugify(self._time + '_' + meds)}"
-        )
+        self._attr_unique_id = f"{entry.entry_id}_pause_{dose_ident(dose)}"
         self._attr_device_info = device_info(entry.entry_id, patient)
 
     @property

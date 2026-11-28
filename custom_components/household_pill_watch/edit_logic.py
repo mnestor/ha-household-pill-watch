@@ -13,6 +13,8 @@ from typing import Any
 from homeassistant.util import slugify
 
 from .const import (
+    CONF_DOSE_CREATED,
+    CONF_DOSE_ID,
     expand_medications,
     TIME_PATTERN,
     CONF_SUPPLIES,
@@ -226,20 +228,56 @@ def dose_errors(user_input: dict[str, Any]) -> dict[str, str]:
     return errors
 
 
-def dose_key(dose: dict[str, Any]) -> str:
-    """Time + medications: what a dose's entities are keyed by."""
+def dose_slug(dose: dict[str, Any]) -> str:
+    """Time + medications, as a slug: what a new dose's id starts from, and
+    what makes two doses duplicates of each other."""
     return slugify(
         str(dose.get(CONF_TIME, ""))[:5] + "_" + str(dose.get(CONF_MEDS, ""))
     )
 
 
+def dose_ident(dose: dict[str, Any]) -> str:
+    """What a dose's entities are keyed by: its id. A dose saved before ids
+    existed has none yet, and is keyed by its slug, which is exactly what its
+    id becomes (see ensure_dose_ids), so nothing about it changes."""
+    return str(dose.get(CONF_DOSE_ID) or "") or dose_slug(dose)
+
+
+def new_dose_id(doses: list[dict[str, Any]], dose: dict[str, Any]) -> str:
+    """An id for a dose being added: its slug, made distinct from every id in
+    use (an earlier dose may have been created with this time and name and
+    moved since)."""
+    taken = {dose_ident(d) for d in doses}
+    base = dose_slug(dose) or "dose"
+    candidate, n = base, 1
+    while candidate in taken:
+        n += 1
+        candidate = f"{base}_{n}"
+    return candidate
+
+
+def ensure_dose_ids(doses: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
+    """The doses with an id on each, or None when they all have one."""
+    if all(d.get(CONF_DOSE_ID) for d in doses):
+        return None
+    out: list[dict[str, Any]] = []
+    for dose in doses:
+        if dose.get(CONF_DOSE_ID):
+            out.append(dose)
+        else:
+            # Its current key first; only a clash (which cannot exist among
+            # saved doses) would make new_dose_id pick another.
+            out.append({**dose, CONF_DOSE_ID: new_dose_id(out, dose)})
+    return out
+
+
 def dose_key_exists(
     doses: list[dict[str, Any]], dose: dict[str, Any], skip_index: int | None = None
 ) -> bool:
-    """Whether another dose already has this time + medications (they would
-    collide on the same entities). skip_index ignores the dose being edited."""
-    target = dose_key(dose)
-    return any(i != skip_index and dose_key(d) == target for i, d in enumerate(doses))
+    """Whether another dose already has this time + medications. Two such
+    doses could not be told apart. skip_index ignores the dose being edited."""
+    target = dose_slug(dose)
+    return any(i != skip_index and dose_slug(d) == target for i, d in enumerate(doses))
 
 
 def supply_record(med: str, user_input: dict[str, Any]) -> dict[str, Any]:
@@ -301,7 +339,7 @@ def without_medication(
             kept.append(new)
             edited.append(new)
     for new in edited:
-        if any(d is not new and dose_key(d) == dose_key(new) for d in kept):
+        if any(d is not new and dose_slug(d) == dose_slug(new) for d in kept):
             kept = [d for d in kept if d is not new]
     return kept, replaced
 
@@ -342,17 +380,18 @@ def set_as_needed(
         },
         today,
     )
+    new[CONF_DOSE_ID] = dose_ident(old) if old is not None else new_dose_id(rest, new)
+    if old is not None and old.get(CONF_DOSE_CREATED):
+        new[CONF_DOSE_CREATED] = old[CONF_DOSE_CREATED]
     index = doses.index(old) if old is not None else len(rest)
     return [*rest[:index], new, *rest[index:]], old, new
 
 
-def rename_medication(
-    options: dict[str, Any], old: str, new: str
-) -> tuple[dict[str, Any], list[tuple[dict[str, Any], dict[str, Any]]]]:
+def rename_medication(options: dict[str, Any], old: str, new: str) -> dict[str, Any]:
     """The options with one medication renamed everywhere it is referred to:
     its details, its supply, the groups it is in and the doses that list it.
-    Also returns (old dose, new dose) for each dose whose medications changed,
-    because a dose's entities are keyed by its time and medications.
+    (A dose keeps its id, so its entities are untouched; the supply's are
+    carried over by the caller.)
 
     Raises ValueError when the new name is not usable."""
     new = new.strip()
@@ -382,7 +421,7 @@ def rename_medication(
             renamed[CONF_AMOUNTS] = swap_amounts(group[CONF_AMOUNTS])
         groups.append(renamed)
     out[CONF_GROUPS] = groups
-    doses, changed = [], []
+    doses = []
     for dose in options.get(CONF_DOSES) or []:
         parts = split_medications(str(dose.get(CONF_MEDS, "")))
         if not any(same(p, old) for p in parts):
@@ -392,9 +431,8 @@ def rename_medication(
         if dose.get(CONF_AMOUNTS):
             renamed[CONF_AMOUNTS] = swap_amounts(dose[CONF_AMOUNTS])
         doses.append(renamed)
-        changed.append((dose, renamed))
     out[CONF_DOSES] = doses
-    return out, changed
+    return out
 
 
 def known_medications(options: dict[str, Any]) -> set[str]:

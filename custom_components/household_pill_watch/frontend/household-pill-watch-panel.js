@@ -294,7 +294,6 @@ var lt=Object.defineProperty;var ct=Object.getOwnPropertyDescriptor;var v=(r,s,e
                     @click=${()=>this.leave(()=>this.editDose(a))}>Edit</button></div>`}
             </div>
             ${d?l`<div class="editor"><h3 tabindex="-1">Edit dose</h3>
-                  <div class="meta">Changing the time or the medications starts this dose's history again.</div>
                   ${i()}
                   ${this.formFooter("Save dose",()=>this.saveDose(),this.cancelEdit)}
                   ${this.removal("delete-dose","Delete this dose",`Delete the ${o||"as-needed"} dose (${n.meds})? Its reminders stop.`,"Delete dose","Keep dose",()=>this.deleteDose(a))}

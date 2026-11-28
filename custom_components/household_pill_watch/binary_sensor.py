@@ -28,6 +28,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.util import slugify
 
 from .clock_runtime import entity_local, entity_now, entity_track_patient_time
+from .edit_logic import dose_ident
 from .const import (
     device_info,
     CONF_DOSES,
@@ -96,6 +97,7 @@ async def async_setup_entry(
                 min_interval,
                 max_per_day,
                 reset_time,
+                dose_ident(dose),
             )
         )
     async_add_entities(entities)
@@ -424,6 +426,7 @@ class DoseGuardBinarySensor(RestoreEntity, BinarySensorEntity):
         min_interval_hours: float,
         max_per_day: int,
         reset_time: str,
+        ident: str | None = None,
     ) -> None:
         self._patient = patient
         self._meds = meds
@@ -435,7 +438,7 @@ class DoseGuardBinarySensor(RestoreEntity, BinarySensorEntity):
         self._period: str | None = None
         self._attr_name = f"{meds} dose guard"
         self._attr_unique_id = (
-            f"{entry.entry_id}_doseguard_{slugify(time + '_' + meds)}"
+            f"{entry.entry_id}_doseguard_{ident or slugify(time + '_' + meds)}"
         )
         self._attr_device_info = device_info(entry.entry_id, patient)
 

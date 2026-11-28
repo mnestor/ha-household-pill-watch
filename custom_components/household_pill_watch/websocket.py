@@ -23,6 +23,8 @@ from .access import can_manage, manageable_entry_ids
 from .const import (
     CONF_AMOUNTS,
     CONF_ASK_UNITS,
+    CONF_DOSE_CREATED,
+    CONF_DOSE_ID,
     CONF_DOSE_UNITS,
     CONF_DOSES,
     CONF_GROUP_MEDS,
@@ -51,19 +53,20 @@ from .const import (
 from .edit_logic import (
     dose_errors,
     dose_from_input,
+    dose_ident,
     dose_key_exists,
     group_record,
     keep_unsent,
     known_medications,
     medication_names,
     medication_record,
+    new_dose_id,
     rename_medication,
     set_as_needed,
     supply_record,
     without_medication,
 )
 from .entity_cleanup import (
-    rekey_dose_entities,
     rekey_supply_entities,
 )
 from .settings import apply_settings, apply_setup, current_settings, current_setup
@@ -310,9 +313,14 @@ def ws_dose_save(hass, connection, msg) -> None:
         )
         return
     if index is None:
+        dose[CONF_DOSE_ID] = new_dose_id(doses, dose)
+        dose[CONF_DOSE_CREATED] = dt_util.utcnow().isoformat()
         doses.append(dose)
     else:
         old = doses[index]
+        dose[CONF_DOSE_ID] = dose_ident(old)  # the same dose, whatever changed
+        if old.get(CONF_DOSE_CREATED):
+            dose[CONF_DOSE_CREATED] = old[CONF_DOSE_CREATED]
         keep_unsent(dose, raw, old, (CONF_DOSE_UNITS, CONF_ASK_UNITS, CONF_AMOUNTS))
         if dose.get(CONF_SCHEDULE_TYPE) == SCHEDULE_RELATIVE:
             dose[CONF_ASK_UNITS] = False  # a chain's legs share one amount
@@ -467,12 +475,10 @@ def ws_medication_save(hass, connection, msg) -> None:
             )
             return
         try:
-            base, doses_changed = rename_medication(base, old_name, name)
+            base = rename_medication(base, old_name, name)
         except ValueError as err:
             _invalid(connection, msg, str(err))
             return
-        for old_dose, new_dose in doses_changed:
-            rekey_dose_entities(hass, entry, old_dose, new_dose)
         rekey_supply_entities(hass, entry, old_name, name)
     record = medication_record(name, msg["medication"])
     saved = list(base.get(CONF_MEDICATIONS) or [])
@@ -486,7 +492,7 @@ def ws_medication_save(hass, connection, msg) -> None:
     setting = msg["medication"].get("as_needed")
     if isinstance(setting, dict):
         try:
-            doses, _old, _new = set_as_needed(
+            doses, was, now = set_as_needed(
                 list(base.get(CONF_DOSES) or []),
                 name,
                 setting,
@@ -495,6 +501,8 @@ def ws_medication_save(hass, connection, msg) -> None:
         except (KeyError, TypeError, ValueError) as err:
             _invalid(connection, msg, f"as_needed: {err}")
             return
+        if was is None and now is not None:
+            now[CONF_DOSE_CREATED] = dt_util.utcnow().isoformat()
         options[CONF_DOSES] = doses
     _save(hass, entry, options)
     connection.send_result(msg["id"], {"medications": meds})

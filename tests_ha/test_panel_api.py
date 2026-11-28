@@ -132,7 +132,7 @@ async def test_add_edit_remove_dose(hass: HomeAssistant, hass_ws_client) -> None
     await hass.async_block_till_done()
     assert cat.options["doses"] == []
     assert (
-        reg.async_get_entity_id("switch", DOMAIN, f"{cat.entry_id}_09_00_thyroid_pill")
+        reg.async_get_entity_id("switch", DOMAIN, f"{cat.entry_id}_08_00_thyroid_pill")
         is None
     )
 
@@ -462,7 +462,11 @@ async def test_stop_a_medication_keeps_details_and_delete_removes_them(
     assert kept["strength"] == "2000 IU"
     assert kept["stopped"]  # the date it was stopped
     assert reg.async_get(evening) is None  # its own dose is gone, with its switch
-    assert reg.async_get_entity_id("switch", DOMAIN, f"{me.entry_id}_08_00_magnesium")
+    # The dose that also holds Magnesium is still the same dose.
+    morning = reg.async_get_entity_id(
+        "switch", DOMAIN, f"{me.entry_id}_08_00_vitamin_d_magnesium"
+    )
+    assert hass.states.get(morning).attributes["medications"] == "Magnesium"
 
     msg = await sonia.call("medication/remove", entry_id=me.entry_id, name="Vitamin D")
     assert msg["success"], msg
@@ -963,7 +967,7 @@ async def test_renaming_a_medication_carries_everything_that_refers_to_it(
     assert float(hass.states.get(number).state) == 16
     assert reg.async_get(number).unique_id == f"{me.entry_id}_supply_aspirin"
     assert hass.states.get(switch).state == "on"
-    assert reg.async_get(switch).unique_id == f"{me.entry_id}_08_00_aspirin_losartan"
+    assert reg.async_get(switch).unique_id == f"{me.entry_id}_08_00_asprin_losartan"
     assert hass.states.get(switch).attributes["medications"] == "Aspirin, Losartan"
 
     taken = await call(
@@ -975,3 +979,120 @@ async def test_renaming_a_medication_carries_everything_that_refers_to_it(
     )
     assert bad["error"]["code"] == "invalid_format"
     assert o is me.options or me.options["medications"][0]["med_name"] == "Aspirin"
+
+
+# --- a dose is the same dose when its time or medications change ---------------------
+
+
+async def test_a_dose_keeps_its_entity_and_todays_mark_when_it_is_retimed(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    users, entries = await _household(hass)
+    me = entries["Sonia"]
+    sonia = await _client(hass, hass_ws_client, users["sonia"])
+
+    async def call(command, **data):
+        msg = await sonia.call(command, entry_id=me.entry_id, **data)
+        assert msg["success"], msg
+        await hass.async_block_till_done()
+        return msg["result"]
+
+    await call("medication/save", medication={"med_name": "Losartan"})
+    await call(
+        "supply/save",
+        supply={
+            "supply_med": "Losartan",
+            "supply_units": 30,
+            "supply_per_dose": 1,
+            "supply_threshold": 7,
+            "supply_refill_to": 30,
+        },
+    )
+    await call("dose/save", dose={"time": "08:00", "meds": "Losartan"})
+    switch = "switch.sonia_8_00_am_losartan"
+    reg = er.async_get(hass)
+    unique_id = reg.async_get(switch).unique_id
+    assert me.options["doses"][0]["id"] == "08_00_losartan"
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": switch}, blocking=True
+    )
+    await hass.async_block_till_done()
+    supply = "number.sonia_losartan_supply"
+    assert float(hass.states.get(supply).state) == 29
+
+    # Moved an hour later, and a second medication added: still the same dose.
+    await call(
+        "dose/save", index=0, dose={"time": "09:00", "meds": "Losartan, Vitamin D"}
+    )
+    state = hass.states.get(switch)
+    assert state is not None and state.state == "on", "still taken today"
+    assert reg.async_get(switch).unique_id == unique_id
+    assert me.options["doses"][0]["id"] == "08_00_losartan"
+    assert state.attributes["medications"] == "Losartan, Vitamin D"
+    assert "9:00" in state.attributes["friendly_name"]
+    assert float(hass.states.get(supply).state) == 29, "not counted a second time"
+    assert (
+        len([s for s in hass.states.async_all("switch") if "losartan" in s.entity_id])
+        == 1
+    )
+
+    # A new dose at the old time and name is a different dose.
+    await call("dose/save", dose={"time": "08:00", "meds": "Losartan"})
+    ids = [d["id"] for d in me.options["doses"]]
+    assert len(set(ids)) == 2 and ids[0] == "08_00_losartan"
+    states = [s for s in hass.states.async_all("switch") if "losartan" in s.entity_id]
+    assert len(states) == 2
+    assert {s.state for s in states} == {"on", "off"}
+
+
+async def test_doses_from_before_ids_keep_their_entities(hass: HomeAssistant) -> None:
+    """An existing dose gets as its id exactly what its entities were already
+    keyed by, so nothing about it changes."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Pat",
+        data={"patient": "Pat"},
+        options={
+            "doses": [
+                {
+                    "time": "08:00",
+                    "meds": "Keppra & Vitamin D",
+                    "schedule_type": "weekdays",
+                    "days": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+                }
+            ],
+            "notify": "x",
+        },
+    )
+    entry.add_to_hass(hass)
+    reg = er.async_get(hass)
+    before = reg.async_get_or_create(
+        "switch", DOMAIN, f"{entry.entry_id}_08_00_keppra_vitamin_d", config_entry=entry
+    )
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.options["doses"][0]["id"] == "08_00_keppra_vitamin_d"
+    assert hass.states.get(before.entity_id) is not None
+    assert not hass.states.get(before.entity_id).attributes.get("restored")
+
+
+async def test_a_deleted_dose_does_not_leave_its_mark_for_a_new_one(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    users, entries = await _household(hass)
+    me = entries["Sonia"]
+    sonia = await _client(hass, hass_ws_client, users["sonia"])
+    dose = {"time": "08:00", "meds": "Vitamin D"}
+    switch = "switch.sonia_8_00_am_vitamin_d"
+    assert (await sonia.call("dose/save", entry_id=me.entry_id, dose=dose))["success"]
+    await hass.async_block_till_done()
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": switch}, blocking=True
+    )
+    await hass.async_block_till_done()
+    assert (await sonia.call("dose/remove", entry_id=me.entry_id, index=0))["success"]
+    await hass.async_block_till_done()
+    assert hass.states.get(switch) is None
+    assert (await sonia.call("dose/save", entry_id=me.entry_id, dose=dose))["success"]
+    await hass.async_block_till_done()
+    assert hass.states.get(switch).state == "off", "a new dose starts not taken"

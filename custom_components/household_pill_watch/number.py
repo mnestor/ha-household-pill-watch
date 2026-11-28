@@ -48,6 +48,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.util import slugify
 
 from .clock_runtime import entity_local, entity_now
+from .edit_logic import dose_ident
 from .const import (
     device_info,
     CONF_ASK_UNITS,
@@ -590,9 +591,7 @@ class MedicationDoseAmountNumber(RestoreEntity, NumberEntity):
         # Start at the dose's configured amount if it has one, else one unit.
         self._value = float(dose.get(CONF_DOSE_UNITS) or 0) or 1.0
         self._attr_name = f"{self._meds} amount ({self._time})"
-        self._attr_unique_id = (
-            f"{entry.entry_id}_amount_{slugify(self._time + '_' + self._meds)}"
-        )
+        self._attr_unique_id = f"{entry.entry_id}_amount_{dose_ident(dose)}"
         self._attr_device_info = device_info(entry.entry_id, patient)
 
     @property

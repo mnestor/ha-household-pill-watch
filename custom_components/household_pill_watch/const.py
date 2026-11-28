@@ -139,6 +139,12 @@ CONF_GROUP_MEDS = "meds"
 # How many of each medication is used each time: {medication: amount}, on a
 # group (for its members) and on a dose (for the medications it lists itself).
 CONF_AMOUNTS = "amounts"
+# What a dose's entities are keyed by. Given once, when the dose is created,
+# and kept when its time or medications change, so it stays the same dose.
+CONF_DOSE_ID = "id"
+# When a dose was added (ISO). A remembered state older than this belongs to
+# an earlier dose that had the same name, not to this one.
+CONF_DOSE_CREATED = "created"
 CONF_MED_STOPPED = "stopped"  # date a medication was stopped (details kept)
 
 # Weekday codes, indexed by Python datetime.weekday() (Mon=0 .. Sun=6).

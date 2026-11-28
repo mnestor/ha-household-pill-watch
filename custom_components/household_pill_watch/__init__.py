@@ -22,12 +22,13 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
 from .alerts import DATA_ALERTS, PatientAlerts, DATA_MEMORY
-from .edit_logic import known_medications
+from .edit_logic import ensure_dose_ids, known_medications
 from .entity_cleanup import remove_unprovided_entities
 from .panel import async_register_panel, async_remove_panel_if_unused
 from .websocket import async_register as websocket_register
 from .clock_runtime import DATA_CLOCKS, async_notify_zone_change
 from .const import (
+    CONF_DOSES,
     CONF_PATIENT,
     CONF_PHONE_DEVICE,
     CONF_SUPPLIES,
@@ -62,6 +63,14 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up a patient entry."""
+    # Doses saved before ids existed get one now: the key their entities
+    # already have. Done before the update listener is attached, so this save
+    # does not reload the entry it is setting up.
+    with_ids = ensure_dose_ids(list(entry.options.get(CONF_DOSES) or []))
+    if with_ids is not None:
+        hass.config_entries.async_update_entry(
+            entry, options={**entry.options, CONF_DOSES: with_ids}
+        )
     # The clock must exist before the platforms, whose daily timers read it.
     await _async_setup_clock(hass, entry)
     # Alerts (step 3): created before the platforms so the sensor platform can
