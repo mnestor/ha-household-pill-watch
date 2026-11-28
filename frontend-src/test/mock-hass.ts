@@ -76,7 +76,7 @@ export const DETAIL = {
     watch_device: null, caretakers: [], travels_with: null,
   },
   setup: {
-    patient_type: "person", notify: "mobile_app_sonia_iphone", skip_buttons: false, plan_view: false,
+    patient_type: "person", notify: "mobile_app_sonia_iphone", skip_buttons: false,
     pause_switches: false, streak: false, time_format: "12h", reset_time: "00:01",
   },
   notify_services: ["mobile_app_sonia_iphone"],

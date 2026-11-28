@@ -822,6 +822,9 @@ describe("Pill Watch panel: alerts and setup", () => {
       sonaStates(), ADMIN, detail);
     await goto(el, "setup");
     expect(text(el)).to.contain("Who to notify");
+    const offered = [...el.shadowRoot.querySelectorAll("ha-form")].flatMap((f: any) => f.schema.map((x: any) => x.name));
+    expect(offered).to.include.members(["skip_buttons", "pause_switches", "streak"]);
+    expect(offered).not.to.include("plan_view"); // never shown anywhere in the panel
     el.setupForm = { ...el.setupForm, pause_switches: false, reset_time: "03:00:00" };
     await el.updateComplete;
     expect(text(el)).to.contain("Every paused dose is resumed.");

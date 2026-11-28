@@ -3,6 +3,7 @@
 ## 0.13.1
 
 - Medication pick-lists (in a group, on a dose, for a supply) are sorted A to Z.
+- The "Pill-box plan" extra is no longer offered. The panel never displayed it and it does not understand groups or per-medication amounts. If it was on, saving Setup switches it off and removes its two entities.
 
 ## 0.13.0
 

@@ -32,7 +32,6 @@ from .const import (
     DEFAULT_DELIVERY,
     DEFAULT_PATIENT_TYPE,
     DEFAULT_PAUSE_SWITCHES,
-    DEFAULT_PLAN_VIEW,
     DEFAULT_RESET_TIME,
     DEFAULT_SKIP_BUTTONS,
     DEFAULT_STREAK,
@@ -96,7 +95,6 @@ def apply_settings(options: dict[str, Any], changes: dict[str, Any]) -> dict[str
 
 _FEATURES = {
     CONF_SKIP_BUTTONS: DEFAULT_SKIP_BUTTONS,
-    CONF_PLAN_VIEW: DEFAULT_PLAN_VIEW,
     CONF_PAUSE_SWITCHES: DEFAULT_PAUSE_SWITCHES,
     CONF_STREAK: DEFAULT_STREAK,
 }
@@ -131,6 +129,9 @@ def apply_setup(options: dict[str, Any], changes: dict[str, Any]) -> dict[str, A
     """New options with validated setup changes merged in (raises vol.Invalid)."""
     valid = SETUP_SCHEMA(changes)
     merged = dict(options)
+    # The pill-box plan is no longer offered (the panel never showed it, and it
+    # does not understand groups): any save of the setup switches it off.
+    merged.pop(CONF_PLAN_VIEW, None)
     for key, value in valid.items():
         if key == CONF_NOTIFY:
             value = str(value).removeprefix("notify.")

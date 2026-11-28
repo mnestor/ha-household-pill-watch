@@ -82,7 +82,6 @@ const LABELS: Record<string, string> = {
   patient_type: "This is a",
   notify: "Send reminders to",
   skip_buttons: "Skip button for each medication",
-  plan_view: "Pill-box plan",
   pause_switches: "Pause switch for each dose",
   streak: "Streak counter",
   time_format: "Time format",
@@ -107,7 +106,6 @@ const HELPERS: Record<string, string> = {
   patient_type: "Pets say \"Given\" instead of \"Taken\" and get a Pet care tab.",
   notify: "The Home Assistant notify service that receives the reminders, usually the phone's.",
   skip_buttons: "When a dose has several medications, adds a button to mark it while leaving one out.",
-  plan_view: "Adds a day-by-day view for filling a pill organiser.",
   pause_switches: "Pauses one dose until you resume it. A paused dose sends no reminders and is not counted missed.",
   streak: "Counts days in a row with every dose marked.",
   reset_time: "Doses go back to not marked at this time. Keep it between the last dose of one day and the first of the next.",
@@ -1542,7 +1540,7 @@ export class HouseholdPillWatchPanel extends LitElement {
     const cared = !this.detail.person; // reminded through caretakers, not their own phone
     const notify = [{ name: "notify", required: !cared, selector: { select: { mode: "dropdown", custom_value: true,
       options: this.detail.notify_services || [] } } }];
-    const extras = ["skip_buttons", "plan_view", "pause_switches", "streak"]
+    const extras = ["skip_buttons", "pause_switches", "streak"]
       .map((key) => ({ name: key, selector: { boolean: {} } }));
     const display = [
       { name: "time_format", required: true, selector: { select: { mode: "dropdown",
@@ -1550,7 +1548,7 @@ export class HouseholdPillWatchPanel extends LitElement {
       { name: "reset_time", required: true, selector: { time: {} } },
     ];
     const saved = this.detail.setup || {};
-    const removing = ["plan_view", "pause_switches", "streak"].filter((k) => saved[k] && !f[k]);
+    const removing = ["pause_switches", "streak"].filter((k) => saved[k] && !f[k]);
     return html`<div class="card">
       ${this.section(`About ${name}`, "", about, f, set)}
       ${this.section("Who to notify", cared
