@@ -650,3 +650,43 @@ def test_streak_empty_and_only_none():
     only_none = const.streak_stats({"2026-06-09": "none"}, TODAY)
     assert only_none["current_streak"] == 0
     assert only_none["adherence"] is None
+
+
+def test_groups_expand_to_their_medications():
+    expand_medications, meds_contains = const.expand_medications, const.meds_contains
+    groups = [{"name": "Morning pills", "meds": ["NAC", "Milk Thistle"]}]
+    assert expand_medications("Morning pills", groups) == "NAC, Milk Thistle"
+    # A dose can mix a group with single medications; repeats collapse.
+    assert (
+        expand_medications("morning pills & Vitamin C, NAC", groups)
+        == "NAC, Milk Thistle, Vitamin C"
+    )
+    assert expand_medications("Vitamin C", groups) == "Vitamin C"
+    assert expand_medications("Morning pills", None) == "Morning pills"
+    assert meds_contains("Morning pills", "nac", groups)
+    assert not meds_contains("Morning pills", "NAC")
+    assert not meds_contains("Morning pills", "Morning pills", groups)
+
+
+def test_amount_per_medication_comes_from_the_dose_then_the_group():
+    dose_amounts, med_amount = const.dose_amounts, const.med_amount
+    groups = [
+        {
+            "name": "Morning pills",
+            "meds": ["NAC", "Milk Thistle"],
+            "amounts": {"Milk Thistle": 2, "NAC": 1},
+        }
+    ]
+    dose = {"meds": "Morning pills, Vitamin C", "amounts": {"Vitamin C": 3}}
+    assert dose_amounts(dose, groups) == {
+        "NAC": 1.0,
+        "Milk Thistle": 2.0,
+        "Vitamin C": 3.0,
+    }
+    # The dose can say otherwise for one member of a group it uses.
+    override = {"meds": "Morning pills", "amounts": {"nac": 4}}
+    assert dose_amounts(override, groups)["NAC"] == 4.0
+    assert dose_amounts({"meds": "Vitamin C"}, groups) == {}
+    assert med_amount({"Milk Thistle": 2.0}, "milk thistle") == 2.0
+    assert med_amount({"Milk Thistle": 2.0}, "NAC") is None
+    assert med_amount(None, "NAC") is None

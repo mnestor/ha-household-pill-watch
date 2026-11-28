@@ -41,7 +41,9 @@ from .const import (
     CONF_CYCLE_OFF,
     CONF_CYCLE_ON,
     CONF_DAYS,
+    CONF_AMOUNTS,
     CONF_DOSES,
+    CONF_GROUPS,
     CONF_DOSE_UNITS,
     CONF_END_DATE,
     CONF_INTERVAL_DAYS,
@@ -82,6 +84,7 @@ from .const import (
     SERVICE_UNSKIP_TODAY,
     SERVICE_SNOOZE,
     clamp_snooze_minutes,
+    dose_amounts,
     expand_doses,
     is_due,
     med_day,
@@ -297,6 +300,9 @@ class MedicationDoseSwitch(SwitchEntity, RestoreEntity):
         self._time_format = time_format
         self._time = str(dose[CONF_TIME])[:5]  # 24h "HH:MM" (used by automations)
         self._meds = dose[CONF_MEDS]
+        # How many of each medication (its own, and those of a group it uses),
+        # where stated; a supply counts down by this instead of its default.
+        self._amounts = dose_amounts(dose, entry.options.get(CONF_GROUPS))
         # Optional per-dose consumption override (0 = use the supply default).
         self._dose_units = float(dose.get(CONF_DOSE_UNITS) or 0)
         # Opt-in: honour an amount chosen at mark time (for a varying-dose med).
@@ -560,6 +566,7 @@ class MedicationDoseSwitch(SwitchEntity, RestoreEntity):
             "dose_time": self._time,
             "medications": self._meds,
             "dose_units": self._dose_units,
+            CONF_AMOUNTS: self._amounts,
             "days": self._days,
             "schedule_type": self._schedule_type,
             "interval_days": self._interval_days,

@@ -69,6 +69,7 @@ export const DETAIL = {
     { supply_med: "Vitamin D", supply_units: 60, supply_per_dose: 1, supply_threshold: 10, supply_refill_to: 60 },
   ],
   medications: [{ med_name: "Vitamin D", strength: "2000 IU" }],
+  groups: [] as any[],
   reminder: { time_format: "12h", reset_time: "00:01", nag_minutes: 240, nag_interval: 10 },
   settings: {
     delivery: "shadow", critical: true, travel_miles: 75, alert_zones: ["zone.home"],

@@ -457,3 +457,177 @@ async def test_stop_a_medication_keeps_details_and_delete_removes_them(
     assert msg["success"], msg
     await hass.async_block_till_done()
     assert me.options["medications"] == []
+
+
+# --- medication groups ---------------------------------------------------------------
+
+
+async def test_a_group_is_a_named_set_that_doses_use_by_name(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    users, entries = await _household(hass)
+    me = entries["Sonia"]
+    sonia = await _client(hass, hass_ws_client, users["sonia"])
+    dose = {"time": "08:00", "meds": "Morning pills"}
+    assert (await sonia.call("dose/save", entry_id=me.entry_id, dose=dose))["success"]
+    await hass.async_block_till_done()
+    switch = "switch.sonia_8_00_am_morning_pills"
+    assert hass.states.get(switch)
+
+    # A member that is not part of any dose by its own name cannot be tracked yet.
+    supply = {
+        "supply_med": "NAC",
+        "supply_units": 60,
+        "supply_per_dose": 1,
+        "supply_threshold": 10,
+        "supply_refill_to": 60,
+    }
+    refused = await sonia.call("supply/save", entry_id=me.entry_id, supply=supply)
+    assert not refused["success"]
+
+    msg = await sonia.call(
+        "group/save",
+        entry_id=me.entry_id,
+        group={"name": "Morning pills", "meds": ["NAC", " Milk Thistle "]},
+    )
+    assert msg["success"], msg
+    await hass.async_block_till_done()
+    assert me.options["groups"] == [
+        {"name": "Morning pills", "meds": ["NAC", "Milk Thistle"]}
+    ]
+    assert me.options["doses"][0]["meds"] == "Morning pills"  # the dose is untouched
+    assert hass.states.get(switch)  # same entity, same history
+    detail = (await sonia.call("patient", entry_id=me.entry_id))["result"]
+    assert detail["groups"] == me.options["groups"]
+
+    # Its members are now medications on the schedule: supplies can be tracked,
+    # and marking the group counts each member down.
+    assert (await sonia.call("supply/save", entry_id=me.entry_id, supply=supply))[
+        "success"
+    ]
+    await hass.async_block_till_done()
+    listed = hass.states.get("sensor.sonia_medications").attributes["medications"]
+    assert [m["name"] for m in listed] == ["Milk Thistle", "NAC"]
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": switch}, blocking=True
+    )
+    await hass.async_block_till_done()
+    assert float(hass.states.get("number.sonia_nac_supply").state) == 59
+
+    # Changing what is in the group keeps the dose and its entity.
+    msg = await sonia.call(
+        "group/save",
+        entry_id=me.entry_id,
+        group={"name": "Morning pills", "meds": ["NAC", "Milk Thistle", "Choline"]},
+    )
+    assert msg["success"], msg
+    await hass.async_block_till_done()
+    assert hass.states.get(switch)
+    assert len(me.options["groups"]) == 1
+
+    # Deleting a medication takes it out of its groups too.
+    assert (
+        await sonia.call("medication/remove", entry_id=me.entry_id, name="Choline")
+    )["success"]
+    await hass.async_block_till_done()
+    assert me.options["groups"][0]["meds"] == ["NAC", "Milk Thistle"]
+
+    # A group that doses still use cannot be removed from under them.
+    msg = await sonia.call("group/remove", entry_id=me.entry_id, name="Morning pills")
+    assert msg["error"]["code"] == "in_use"
+    assert (await sonia.call("dose/remove", entry_id=me.entry_id, index=0))["success"]
+    await hass.async_block_till_done()
+    msg = await sonia.call("group/remove", entry_id=me.entry_id, name="Morning pills")
+    assert msg["success"], msg
+    assert me.options["groups"] == []
+
+
+async def test_group_validation(hass: HomeAssistant, hass_ws_client) -> None:
+    users, entries = await _household(hass)
+    me = entries["Sonia"]
+    sonia = await _client(hass, hass_ws_client, users["sonia"])
+
+    async def save(name, meds):
+        return await sonia.call(
+            "group/save", entry_id=me.entry_id, group={"name": name, "meds": meds}
+        )
+
+    assert (await save("Evening pills", ["NAC"]))["success"]
+    for name, meds in (
+        ("", ["NAC"]),  # needs a name
+        ("Morning, pills", ["NAC"]),  # a separator would split it as two names
+        ("Morning pills", []),  # needs at least one medication
+        ("Morning pills", ["Evening pills"]),  # no groups inside groups
+        ("NAC", ["Choline"]),  # the name of one of a group's medications
+    ):
+        bad = await save(name, meds)
+        assert bad["error"]["code"] == "invalid_format", (name, meds)
+    assert len(me.options["groups"]) == 1
+
+
+async def test_each_medication_has_its_own_amount_in_a_group_or_a_dose(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    users, entries = await _household(hass)
+    me = entries["Sonia"]
+    sonia = await _client(hass, hass_ws_client, users["sonia"])
+    group = {
+        "name": "Morning pills",
+        "meds": ["NAC", "Milk Thistle"],
+        "amounts": {"Milk Thistle": 2, "Not in the group": 9},
+    }
+    assert (await sonia.call("group/save", entry_id=me.entry_id, group=group))[
+        "success"
+    ]
+    assert me.options["groups"][0]["amounts"] == {"Milk Thistle": 2.0}
+    dose = {
+        "time": "08:00",
+        "meds": "Morning pills, Vitamin C",
+        "amounts": {"Vitamin C": 3},
+    }
+    assert (await sonia.call("dose/save", entry_id=me.entry_id, dose=dose))["success"]
+    await hass.async_block_till_done()
+    assert me.options["doses"][0]["amounts"] == {"Vitamin C": 3.0}
+    for med in ("NAC", "Milk Thistle", "Vitamin C"):
+        supply = {
+            "supply_med": med,
+            "supply_units": 60,
+            "supply_per_dose": 1,
+            "supply_threshold": 10,
+            "supply_refill_to": 60,
+        }
+        saved = await sonia.call("supply/save", entry_id=me.entry_id, supply=supply)
+        assert saved["success"], saved
+        await hass.async_block_till_done()
+    switch = "switch.sonia_8_00_am_morning_pills_vitamin_c"
+    assert hass.states.get(switch).attributes["amounts"] == {
+        "Milk Thistle": 2.0,
+        "Vitamin C": 3.0,
+    }
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": switch}, blocking=True
+    )
+    await hass.async_block_till_done()
+    left = {
+        med: float(hass.states.get(f"number.sonia_{slug}_supply").state)
+        for med, slug in (
+            ("NAC", "nac"),
+            ("Milk Thistle", "milk_thistle"),
+            ("Vitamin C", "vitamin_c"),
+        )
+    }
+    assert left == {"NAC": 59, "Milk Thistle": 58, "Vitamin C": 57}
+
+    # An edit that does not send the amounts keeps them.
+    msg = await sonia.call(
+        "dose/save",
+        entry_id=me.entry_id,
+        index=0,
+        dose={
+            "time": "08:00",
+            "meds": "Morning pills, Vitamin C",
+            "days": ["mon", "tue"],
+        },
+    )
+    assert msg["success"], msg
+    assert me.options["doses"][0]["amounts"] == {"Vitamin C": 3.0}

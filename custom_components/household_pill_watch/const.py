@@ -137,6 +137,15 @@ CONF_MED_BRAND = "brand"
 CONF_MED_PRESCRIBED_FOR = "prescribed_for"
 CONF_MED_DOSAGE = "dosage"
 CONF_MED_PRESCRIBER = "prescriber"  # the prescribing doctor
+# A group is a named set of medications ("Morning pills"). A dose uses it by
+# name in its medications, so the dose (and its entities and history) stays
+# the same when what is in the group changes.
+CONF_GROUPS = "groups"
+CONF_GROUP_NAME = "name"
+CONF_GROUP_MEDS = "meds"
+# How many of each medication is used each time: {medication: amount}, on a
+# group (for its members) and on a dose (for the medications it lists itself).
+CONF_AMOUNTS = "amounts"
 CONF_MED_STOPPED = "stopped"  # date a medication was stopped (details kept)
 
 # Weekday codes, indexed by Python datetime.weekday() (Mon=0 .. Sun=6).
@@ -345,11 +354,95 @@ def partial_skip_meds(meds, schedule_type):
     return meds_list if len(meds_list) >= 2 else []
 
 
-def meds_contains(meds, med_name):
-    """True if `med_name` is one of the medications in a dose's meds string."""
+def _groups_by_name(groups):
+    return {
+        str(g.get(CONF_GROUP_NAME, "")).strip().lower(): g
+        for g in groups or []
+        if str(g.get(CONF_GROUP_NAME, "")).strip()
+    }
+
+
+def expand_medications(meds, groups):
+    """A dose's meds string with each group name replaced by the group's
+    medications ("Morning pills, Vitamin C" -> "NAC, Milk Thistle, Vitamin C").
+    Repeats collapse; with no groups the string's own medications come back."""
+    by_name = _groups_by_name(groups)
+    if not by_name:
+        return meds
+    out, seen = [], set()
+    for part in split_medications(meds):
+        group = by_name.get(part.lower())
+        members = group.get(CONF_GROUP_MEDS) or [] if group else [part]
+        for med in members:
+            med = str(med).strip()
+            if med and med.lower() not in seen:
+                seen.add(med.lower())
+                out.append(med)
+    return ", ".join(out)
+
+
+def doses_with_members(doses, groups):
+    """The doses with group names expanded to their medications, for anything
+    that works per medication (the medication list, supplies)."""
+    return [
+        {**d, CONF_MEDS: expand_medications(d.get(CONF_MEDS), groups)}
+        for d in doses or []
+    ]
+
+
+def _clean_amounts(amounts):
+    out = {}
+    for name, value in (amounts or {}).items():
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            continue
+        if str(name).strip() and number > 0:
+            out[str(name).strip()] = number
+    return out
+
+
+def dose_amounts(dose, groups):
+    """How many of each medication this dose uses, where that is stated:
+    {medication: amount}. A group gives its members' amounts; the dose's own
+    amounts cover the medications it lists itself and win over a group's."""
+    by_name = _groups_by_name(groups)
+    own = {k.lower(): v for k, v in _clean_amounts(dose.get(CONF_AMOUNTS)).items()}
+    out = {}
+    for part in split_medications(dose.get(CONF_MEDS)):
+        group = by_name.get(part.lower())
+        if group is None:
+            if part.lower() in own:
+                out[part] = own[part.lower()]
+            continue
+        stated = {
+            k.lower(): v for k, v in _clean_amounts(group.get(CONF_AMOUNTS)).items()
+        }
+        for med in group.get(CONF_GROUP_MEDS) or []:
+            med = str(med).strip()
+            amount = own.get(med.lower(), stated.get(med.lower()))
+            if med and amount is not None:
+                out[med] = amount
+    return out
+
+
+def med_amount(amounts, med_name):
+    """The stated amount for one medication in a dose's amounts, or None."""
+    target = (med_name or "").strip().lower()
+    for name, value in (amounts or {}).items():
+        if str(name).strip().lower() == target:
+            return value
+    return None
+
+
+def meds_contains(meds, med_name, groups=None):
+    """True if `med_name` is one of the medications in a dose's meds string
+    (through a group it uses, when groups are given)."""
     target = (med_name or "").strip().lower()
     if not target:
         return False
+    if groups:
+        meds = expand_medications(meds, groups)
     return any(part.lower() == target for part in split_medications(meds))
 
 

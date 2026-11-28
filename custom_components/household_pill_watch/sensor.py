@@ -36,6 +36,7 @@ from .clock_sensors import clock_sensors
 from .clock_runtime import entity_local, entity_now, entity_track_patient_time
 from .const import (
     CONF_DOSES,
+    CONF_GROUPS,
     CONF_MEDICATIONS,
     CONF_MEDS,
     CONF_PATIENT,
@@ -56,6 +57,7 @@ from .const import (
     build_day_plan,
     classify_day,
     current_medications,
+    doses_with_members,
     is_due,
     med_day,
     medication_summary_line,
@@ -429,7 +431,9 @@ class MedicationsSensor(SensorEntity):
     def __init__(self, entry: ConfigEntry, patient: str) -> None:
         self._patient = patient
         self._meds = current_medications(
-            entry.options.get(CONF_DOSES, []),
+            doses_with_members(
+                entry.options.get(CONF_DOSES, []), entry.options.get(CONF_GROUPS)
+            ),
             entry.options.get(CONF_MEDICATIONS, []),
         )
         self._attr_name = "Medications"

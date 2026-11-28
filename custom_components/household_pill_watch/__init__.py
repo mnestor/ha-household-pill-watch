@@ -27,6 +27,7 @@ from .websocket import async_register as websocket_register
 from .clock_runtime import DATA_CLOCKS, async_notify_zone_change
 from .const import (
     CONF_DOSES,
+    CONF_GROUPS,
     CONF_MEDS,
     CONF_PATIENT,
     CONF_PHONE_DEVICE,
@@ -180,11 +181,12 @@ def _check_supply_issues(hass: HomeAssistant, entry: ConfigEntry) -> None:
     registry on every reload, so cleared/renamed supplies drop their warning."""
     patient = entry.data[CONF_PATIENT]
     meds_strings = [d.get(CONF_MEDS, "") for d in entry.options.get(CONF_DOSES, [])]
+    groups = entry.options.get(CONF_GROUPS)
     prefix = f"supply_no_dose_{entry.entry_id}_"
     current: set[str] = set()
     for supply in entry.options.get(CONF_SUPPLIES, []):
         med = str(supply.get(CONF_SUPPLY_MED, "")).strip()
-        if not med or any(meds_contains(ms, med) for ms in meds_strings):
+        if not med or any(meds_contains(ms, med, groups) for ms in meds_strings):
             continue
         issue_id = f"{prefix}{slugify(med)}"
         current.add(issue_id)

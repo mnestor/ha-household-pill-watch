@@ -1,9 +1,11 @@
 # Changelog
 
-## 0.10.1
+## 0.11.0
 
+- Medication groups: a named set of medications ("Morning pills") with how many of each. A dose uses a group by name, so one tap marks them all, the reminder shows the group's name, and changing what is in the group keeps the dose, its entities and its history. A group's medications appear on the Medications list and can have supplies tracked. Managed on the Medications tab (`group/save`, `group/remove`; a group still used by a dose cannot be deleted).
+- Each medication a dose lists has its own "how many each time". A supply counts down by that, then by the group's amount, then by its own "used per dose". Dose switches expose the resolved `amounts`. The single "units used by this dose" field is gone from the panel (saved values still apply).
+- Medications have a "Prescribing doctor" field, offered as a pick-list of doctors already entered. It shows in the Medications list and in the `sensor.<name>_medications` summary.
 - Opening a form with Add or Edit scrolls it into view and moves focus to its heading.
-- Medications have a "Prescribing doctor" field. It shows in the Medications list and in the `sensor.<name>_medications` summary.
 
 ## 0.10.0
 

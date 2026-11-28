@@ -27,6 +27,8 @@ TIERS = {
     "settings/update": "manage",
     "place/add": "manage",
     "place/remove": "manage",
+    "group/save": "manage",
+    "group/remove": "manage",
 }
 PAYLOADS = {
     "dose/save": {"dose": {"time": "08:00", "meds": "X"}},
@@ -39,6 +41,8 @@ PAYLOADS = {
     "setup/save": {"setup": {"patient_type": "dog"}},
     "settings/update": {"settings": {}},
     "place/remove": {"index": 0},
+    "group/save": {"group": {"name": "G", "meds": ["X"]}},
+    "group/remove": {"name": "G"},
 }
 
 
@@ -88,3 +92,4 @@ async def test_manage_commands_refuse_other_patients(
     assert msg["error"]["code"] == "unauthorized"
     assert sonia_entry.options["doses"] == []
     assert "patient_type" not in sonia_entry.options
+    assert "groups" not in sonia_entry.options

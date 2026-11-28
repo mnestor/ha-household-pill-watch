@@ -306,7 +306,7 @@ describe("Pill Watch panel: schedule, supplies, medications", () => {
     const schema = el.doseSchema();
     const meds = schema.find((f: any) => f.name === "meds");
     expect(meds.selector.select.options).to.deep.equal(["Vitamin D", "Ibuprofen"]);
-    expect(schema.map((f: any) => f.name)).to.include.members(["dose_units", "ask_units"]);
+    expect(schema.map((f: any) => f.name)).to.include("ask_units");
   });
 
   it("asks before a refill, in the row, with the numbers", async () => {
@@ -398,6 +398,107 @@ describe("Pill Watch panel: schedule, supplies, medications", () => {
     await el.updateComplete;
     expect(act(el, "stop")).to.equal(null);
     expect(act(el, "remove")).to.exist;
+  });
+});
+
+describe("Pill Watch panel: groups and amounts", () => {
+  const GROUPED = {
+    ...DETAIL,
+    doses: [{ time: "08:00", meds: "Morning pills", schedule_type: "weekdays", days: ["mon"] }],
+    supplies: [],
+    medications: [{ med_name: "NAC", prescriber: "Dr Patel" }, { med_name: "Milk Thistle" }],
+    groups: [{ name: "Morning pills", meds: ["NAC", "Milk Thistle"], amounts: { "Milk Thistle": 2 } }],
+  };
+  const groupedStates = () => {
+    const states = sonaStates();
+    Object.assign(states[SWITCH].attributes, { medications: "Morning pills", amounts: { "Milk Thistle": 2 } });
+    return states;
+  };
+
+  it("shows what is in a grouped dose, with how many of each", async () => {
+    const { el } = await one({}, groupedStates(), undefined, GROUPED);
+    const row = q(el, ".item").textContent.replace(/\s+/g, " ");
+    expect(row).to.contain("Morning pills");
+    expect(row).to.contain("NAC, Milk Thistle ×2");
+  });
+
+  it("offers a group's medications for supply tracking, not the group", async () => {
+    const { el } = await one({}, groupedStates(), undefined, GROUPED);
+    await goto(el, "supplies");
+    await click(el, "[data-action='add']");
+    const med = q(el, ".editor ha-form").schema.find((f: any) => f.name === "supply_med");
+    expect(med.selector.select.options).to.deep.equal(["NAC", "Milk Thistle"]);
+  });
+
+  it("lists groups apart from medications, and the group is not a medication", async () => {
+    const { el } = await one({}, groupedStates(), undefined, GROUPED);
+    await goto(el, "medications");
+    const groups = q(el, "[data-card='groups']").textContent.replace(/\s+/g, " ");
+    expect(groups).to.contain("Morning pills");
+    expect(groups).to.contain("NAC, Milk Thistle ×2");
+    expect(groups).to.contain("Used by 1 dose");
+    const meds = [...el.shadowRoot.querySelectorAll("[data-card='medications'] .item .name")]
+      .map((n: any) => n.textContent.replace(n.querySelector(".meta").textContent, "").trim());
+    expect(meds).to.deep.equal(["NAC", "Milk Thistle"]);
+  });
+
+  it("saves a group with an amount for each medication", async () => {
+    let saved: any;
+    const { el } = await one({ [`${API}/group/save`]: (m: any) => { saved = m; return {}; } },
+      groupedStates(), undefined, GROUPED);
+    await goto(el, "medications");
+    el.editGroup("Morning pills");
+    await el.updateComplete;
+    const form = q(el, ".editor ha-form");
+    expect(form.schema.map((f: any) => f.name)).to.deep.equal(["meds", "amount__NAC", "amount__Milk Thistle"]);
+    expect(form.computeLabel({ name: "amount__NAC" })).to.equal("NAC: how many each time");
+    expect(el.form["amount__NAC"]).to.equal(1);
+    expect(el.form["amount__Milk Thistle"]).to.equal(2);
+    el.form = { ...el.form, "amount__NAC": 3 };
+    await el.saveGroup();
+    expect(saved.group).to.deep.equal(
+      { name: "Morning pills", meds: ["NAC", "Milk Thistle"], amounts: { NAC: 3, "Milk Thistle": 2 } });
+  });
+
+  it("will not offer to delete a group that doses still use", async () => {
+    const { el } = await one({}, groupedStates(), undefined, GROUPED);
+    await goto(el, "medications");
+    el.editGroup("Morning pills");
+    await el.updateComplete;
+    expect(act(el, "remove")).to.equal(null);
+    expect(text(el)).to.contain("Used by 1 dose. Take it out of that dose on Schedule to delete it.");
+  });
+
+  it("sets how many of each medication a dose uses, but not for a group's own", async () => {
+    let saved: any;
+    const detail = { ...GROUPED, doses: [{ time: "08:00", meds: "Morning pills, Vitamin C",
+      schedule_type: "weekdays", days: ["mon"], amounts: { "Vitamin C": 3 } }] };
+    const { el } = await one({ [`${API}/dose/save`]: (m: any) => { saved = m; return {}; } },
+      groupedStates(), undefined, detail);
+    await goto(el, "schedule");
+    el.editDose(0);
+    const names = el.doseSchema().map((f: any) => f.name);
+    expect(names).to.include("amount__Vitamin C");
+    expect(names).not.to.include("amount__Morning pills");
+    expect(names).not.to.include("dose_units");
+    expect(el.form["amount__Vitamin C"]).to.equal(3);
+    const meds = el.doseSchema().find((f: any) => f.name === "meds");
+    expect(meds.selector.select.options[0]).to.deep.equal(
+      { value: "Morning pills", label: "Morning pills (group: NAC, Milk Thistle)" });
+    el.form = { ...el.form, "amount__Vitamin C": 2 };
+    await el.saveDose();
+    expect(saved.dose.meds).to.equal("Morning pills, Vitamin C");
+    expect(saved.dose.amounts).to.deep.equal({ "Vitamin C": 2 });
+  });
+
+  it("suggests the doctors already entered for the prescribing doctor", async () => {
+    const { el } = await one({}, groupedStates(), undefined, GROUPED);
+    await goto(el, "medications");
+    el.editMedication("Milk Thistle");
+    await el.updateComplete;
+    const field = q(el, ".editor ha-form").schema.find((f: any) => f.name === "prescriber");
+    expect(field.selector).to.deep.equal(
+      { select: { mode: "dropdown", custom_value: true, options: ["Dr Patel"] } });
   });
 });
 

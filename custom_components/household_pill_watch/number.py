@@ -52,6 +52,7 @@ from .const import (
     CONF_ASK_UNITS,
     CONF_PLAN_VIEW,
     CONF_DOSES,
+    CONF_GROUPS,
     CONF_DOSE_UNITS,
     CONF_MEDS,
     CONF_PATIENT,
@@ -87,6 +88,7 @@ from .const import (
     in_schedule_window,
     med_day,
     med_skipped,
+    med_amount,
     meds_contains,
     next_refills_remaining,
     resolve_mark_amount,
@@ -151,6 +153,8 @@ class MedicationSupplyNumber(NumberEntity, RestoreEntity):
         self._patient = patient
         self._reset_time = reset_time
         self._med = str(supply[CONF_SUPPLY_MED]).strip()
+        # A dose can hold this medication through a group it uses.
+        self._groups = (getattr(entry, "options", None) or {}).get(CONF_GROUPS) or []
         self._per_dose = float(
             supply.get(CONF_SUPPLY_PER_DOSE, DEFAULT_SUPPLY_PER_DOSE)
         )
@@ -242,7 +246,7 @@ class MedicationSupplyNumber(NumberEntity, RestoreEntity):
             if s.attributes.get("patient") != self._patient:
                 continue
             meds = s.attributes.get("medications")
-            if meds is None or not meds_contains(meds, self._med):
+            if meds is None or not meds_contains(meds, self._med, self._groups):
                 continue
             result.append(s)
         return result
@@ -256,6 +260,18 @@ class MedicationSupplyNumber(NumberEntity, RestoreEntity):
 
     def _est_runout_date(self) -> str | None:
         """Estimated run-out date (ISO) from doses left and weekly cadence."""
+        doses = self._matching_dose_states()
+        stated = [med_amount(s.attributes.get("amounts"), self._med) for s in doses]
+        if any(a is not None for a in stated):
+            # Doses use different amounts: work in units, not in doses.
+            units_week = sum(
+                doses_per_week(s.attributes) * (a if a is not None else self._per_dose)
+                for s, a in zip(doses, stated)
+            )
+            if units_week <= 0 or self._value <= 0:
+                return None
+            runout = entity_now(self) + timedelta(days=self._value / (units_week / 7))
+            return runout.date().isoformat()
         left = self._doses_left()
         if not left:
             return None
@@ -335,7 +351,7 @@ class MedicationSupplyNumber(NumberEntity, RestoreEntity):
         if event.data.get("patient") != self._patient:
             return
         meds = event.data.get("medications")
-        if meds is None or not meds_contains(meds, self._med):
+        if meds is None or not meds_contains(meds, self._med, self._groups):
             return
         amount = dose_consumption(event.data.get("dose_units"), self._per_dose)
         self._value, _ = apply_consumption(self._value, amount)
@@ -466,7 +482,7 @@ class MedicationSupplyNumber(NumberEntity, RestoreEntity):
         if attrs.get("patient") != self._patient:
             return None
         meds = attrs.get("medications")
-        if meds is None or not meds_contains(meds, self._med):
+        if meds is None or not meds_contains(meds, self._med, self._groups):
             return None
         if med_skipped(attrs.get("skipped"), self._med):
             return None
@@ -505,8 +521,12 @@ class MedicationSupplyNumber(NumberEntity, RestoreEntity):
             return False  # already counted this dose for this medication day
         # Honour an amount chosen at mark time (adjustable-quantity dose); else
         # fall back to the dose's own amount or the supply default.
+        # A dose or group can state how many of this medication it uses.
+        stated = med_amount(attrs.get("amounts"), self._med)
         amount = resolve_mark_amount(
-            attrs.get("marked_units"), attrs.get("dose_units"), self._per_dose
+            attrs.get("marked_units"),
+            stated if stated is not None else attrs.get("dose_units"),
+            self._per_dose,
         )
         self._value, removed = apply_consumption(self._value, amount)
         self._consumed[state.entity_id] = day_str

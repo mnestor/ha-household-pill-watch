@@ -90,6 +90,8 @@ export function doseFormToPayload(form: any): any {
     out.dose_units = Number(form.dose_units);
   }
   if (form.ask_units !== undefined) out.ask_units = Boolean(form.ask_units);
+  const amounts = amountsFromForm(form, splitMedications(out.meds));
+  if (amounts) out.amounts = amounts;
   return out;
 }
 
@@ -98,7 +100,99 @@ export function doseToForm(dose: any): any {
   const form: any = { ...dose };
   if (Array.isArray(form.month_days)) form.month_days = form.month_days.map(String);
   form.meds = splitMedications(String(dose.meds || ""));
+  delete form.amounts;
+  Object.assign(form, amountsToForm(dose.amounts));
   return form;
+}
+
+// --- amounts: how many of each medication, as form fields "amount__<name>" ---------
+
+export const AMOUNT = "amount__";
+
+export function amountsToForm(amounts: Record<string, number> | undefined): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [name, value] of Object.entries(amounts || {})) out[AMOUNT + name] = Number(value);
+  return out;
+}
+
+/** The amounts a form holds for these medications (positive ones only). */
+export function amountsFromForm(form: any, meds: string[]): Record<string, number> | undefined {
+  const out: Record<string, number> = {};
+  let any = false;
+  for (const med of meds) {
+    const value = form[AMOUNT + med];
+    if (value === undefined || value === null || value === "") continue;
+    any = true;
+    if (Number(value) > 0) out[med] = Number(value);
+  }
+  return any ? out : undefined;
+}
+
+/** Form data with an amount for every listed medication (missing ones filled). */
+export function fillAmounts(form: any, meds: string[], fallback: (med: string) => number): any {
+  const out = { ...form };
+  for (const med of meds) {
+    if (out[AMOUNT + med] === undefined || out[AMOUNT + med] === null) out[AMOUNT + med] = fallback(med);
+  }
+  return out;
+}
+
+// --- groups: a named set of medications a dose uses by name ---------------------------
+
+export interface Group { name: string; meds: string[]; amounts?: Record<string, number> }
+
+const findGroup = (name: string, groups: Group[] | undefined) =>
+  (groups || []).find((g) => g.name.toLowerCase() === name.toLowerCase());
+
+export function isGroup(name: string, groups: Group[] | undefined): boolean {
+  return Boolean(findGroup(name, groups));
+}
+
+/** "Morning pills, Vitamin C" -> ["NAC", "Milk Thistle", "Vitamin C"]. */
+export function expandMeds(meds: string, groups: Group[] | undefined): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const part of splitMedications(meds)) {
+    for (const med of findGroup(part, groups)?.meds || [part]) {
+      if (!seen.has(med.toLowerCase())) {
+        seen.add(med.toLowerCase());
+        out.push(med);
+      }
+    }
+  }
+  return out;
+}
+
+/** How many of each medication a dose uses, where stated: the dose's own
+ * amounts, then those of a group it uses. */
+export function resolveAmounts(dose: any, groups: Group[] | undefined): Record<string, number> {
+  const own: Record<string, number> = {};
+  for (const [k, v] of Object.entries(dose.amounts || {})) own[k.toLowerCase()] = Number(v);
+  const out: Record<string, number> = {};
+  for (const part of splitMedications(String(dose.meds || ""))) {
+    const group = findGroup(part, groups);
+    if (!group) {
+      if (own[part.toLowerCase()] !== undefined) out[part] = own[part.toLowerCase()];
+      continue;
+    }
+    for (const med of group.meds) {
+      const stated = Object.entries(group.amounts || {}).find(([k]) => k.toLowerCase() === med.toLowerCase());
+      const amount = own[med.toLowerCase()] ?? (stated ? Number(stated[1]) : undefined);
+      if (amount !== undefined) out[med] = amount;
+    }
+  }
+  return out;
+}
+
+/** What a dose actually holds, when that is more than its name says: the
+ * members of a group, and any amount other than one ("NAC, Milk Thistle ×2"). */
+export function membersLine(meds: string, groups: Group[] | undefined, amounts: Record<string, number> = {}): string {
+  const grouped = splitMedications(meds).some((part) => isGroup(part, groups));
+  const amount = (med: string) =>
+    Object.entries(amounts || {}).find(([k]) => k.toLowerCase() === med.toLowerCase())?.[1];
+  const names = expandMeds(meds, groups);
+  if (!grouped && !names.some((n) => amount(n) !== undefined && Number(amount(n)) !== 1)) return "";
+  return names.map((n) => (amount(n) !== undefined && Number(amount(n)) !== 1 ? `${n} ×${amount(n)}` : n)).join(", ");
 }
 
 const SUPPLY_NUMBERS = ["supply_units", "supply_per_dose", "supply_threshold", "supply_refill_to"];
@@ -119,11 +213,11 @@ export function splitMedications(meds: string): string[] {
   return meds.split(/\s*(?:,|&|\+|\s\/\s)\s*/).map((p) => p.trim()).filter(Boolean);
 }
 
-/** Every medication named in a patient's doses. */
-export function doseMedications(doses: any[]): string[] {
+/** Every medication in the doses, with groups opened up into their members. */
+export function doseMedications(doses: any[], groups: Group[] = []): string[] {
   const names = new Set<string>();
   for (const dose of doses || []) {
-    for (const name of splitMedications(String(dose.meds || ""))) names.add(name);
+    for (const name of expandMeds(String(dose.meds || ""), groups)) names.add(name);
   }
   return [...names];
 }
@@ -133,12 +227,14 @@ export function doseMedications(doses: any[]): string[] {
 export function allMedications(
   doses: any[],
   details: any[],
+  groups: Group[] = [],
 ): { name: string; scheduled: boolean }[] {
-  const scheduled = doseMedications(doses);
+  const scheduled = doseMedications(doses, groups);
   const known = new Set(scheduled);
-  const extra = (details || [])
-    .map((d: any) => String(d.med_name || "").trim())
-    .filter((n: string) => n && !known.has(n));
+  // A group's members are medications whether or not a dose uses the group yet.
+  const members = groups.flatMap((g) => g.meds);
+  const extra = [...(details || []).map((d: any) => String(d.med_name || "").trim()), ...members]
+    .filter((n: string) => n && !known.has(n) && !isGroup(n, groups));
   return [
     ...scheduled.map((name) => ({ name, scheduled: true })),
     ...[...new Set(extra)].map((name) => ({ name, scheduled: false })),

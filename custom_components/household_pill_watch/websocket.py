@@ -20,10 +20,14 @@ from homeassistant.util import dt as dt_util
 
 from .access import can_manage, manageable_entry_ids
 from .const import (
+    CONF_AMOUNTS,
     CONF_ASK_UNITS,
     CONF_CARETAKERS,
     CONF_DOSE_UNITS,
     CONF_DOSES,
+    CONF_GROUP_MEDS,
+    CONF_GROUP_NAME,
+    CONF_GROUPS,
     CONF_MED_NAME,
     CONF_MED_STOPPED,
     CONF_MEDICATIONS,
@@ -47,6 +51,7 @@ from .const import (
     DEFAULT_TIME_FORMAT,
     DOMAIN,
     SCHEDULE_RELATIVE,
+    expand_medications,
     split_medications,
 )
 from .edit_logic import (
@@ -54,6 +59,7 @@ from .edit_logic import (
     dose_from_input,
     dose_key,
     dose_key_exists,
+    group_record,
     keep_unsent,
     medication_record,
     supply_record,
@@ -69,6 +75,7 @@ from .settings import apply_settings, apply_setup, current_settings, current_set
 
 ERR_DUPLICATE = "duplicate"
 ERR_NO_LOCATION = "no_location"
+ERR_IN_USE = "in_use"
 _ENTRY = {vol.Required("entry_id"): str}
 _HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$")
 
@@ -100,6 +107,8 @@ def async_register(hass: HomeAssistant) -> None:
         ws_update_settings,
         ws_place_add,
         ws_place_remove,
+        ws_group_save,
+        ws_group_remove,
     ):
         websocket_api.async_register_command(hass, handler)
 
@@ -231,6 +240,7 @@ def ws_patient(hass, connection, msg) -> None:
             "doses": list(o.get(CONF_DOSES) or []),
             "supplies": list(o.get(CONF_SUPPLIES) or []),
             "medications": list(o.get(CONF_MEDICATIONS) or []),
+            "groups": list(o.get(CONF_GROUPS) or []),
             "reminder": {
                 CONF_TIME_FORMAT: o.get(CONF_TIME_FORMAT, DEFAULT_TIME_FORMAT),
                 CONF_RESET_TIME: o.get(CONF_RESET_TIME, DEFAULT_RESET_TIME),
@@ -285,7 +295,7 @@ def ws_dose_save(hass, connection, msg) -> None:
         doses.append(dose)
     else:
         old = doses[index]
-        keep_unsent(dose, raw, old, (CONF_DOSE_UNITS, CONF_ASK_UNITS))
+        keep_unsent(dose, raw, old, (CONF_DOSE_UNITS, CONF_ASK_UNITS, CONF_AMOUNTS))
         if dose.get(CONF_SCHEDULE_TYPE) == SCHEDULE_RELATIVE:
             dose[CONF_ASK_UNITS] = False  # a chain's legs share one amount
         if dose_key(old) != dose_key(dose):
@@ -335,10 +345,13 @@ def ws_supply_save(hass, connection, msg) -> None:
         return
     raw = msg["supply"]
     med = str(raw.get(CONF_SUPPLY_MED, "")).strip()
+    groups = entry.options.get(CONF_GROUPS)
     dose_meds = {
         m
         for d in entry.options.get(CONF_DOSES) or []
-        for m in split_medications(str(d.get(CONF_MEDS, "")))
+        for m in split_medications(
+            expand_medications(str(d.get(CONF_MEDS, "")), groups)
+        )
     }
     if med not in dose_meds:
         _invalid(connection, msg, "supply_med: no dose lists this medication")
@@ -424,6 +437,22 @@ def ws_medication_remove(hass, connection, msg) -> None:
     name = msg["name"]
     o = entry.options
     doses, replaced = without_medication(list(o.get(CONF_DOSES) or []), name)
+    # It leaves its groups too; a group left empty goes, from its doses as well.
+    groups = []
+    for group in o.get(CONF_GROUPS) or []:
+        members = [m for m in group.get(CONF_GROUP_MEDS) or [] if m != name]
+        if members:
+            amounts = {
+                k: v for k, v in (group.get(CONF_AMOUNTS) or {}).items() if k != name
+            }
+            kept = {**group, CONF_GROUP_MEDS: members}
+            kept.pop(CONF_AMOUNTS, None)
+            if amounts:
+                kept[CONF_AMOUNTS] = amounts
+            groups.append(kept)
+        else:
+            doses, emptied = without_medication(doses, group.get(CONF_GROUP_NAME))
+            replaced += emptied
     for dose in replaced:
         prune_dose_entities(hass, entry, dose)
     supplies = []
@@ -442,10 +471,22 @@ def ws_medication_remove(hass, connection, msg) -> None:
     _save(
         hass,
         entry,
-        {**o, CONF_DOSES: doses, CONF_SUPPLIES: supplies, CONF_MEDICATIONS: meds},
+        {
+            **o,
+            CONF_DOSES: doses,
+            CONF_SUPPLIES: supplies,
+            CONF_MEDICATIONS: meds,
+            CONF_GROUPS: groups,
+        },
     )
     connection.send_result(
-        msg["id"], {"doses": doses, "supplies": supplies, "medications": meds}
+        msg["id"],
+        {
+            "doses": doses,
+            "supplies": supplies,
+            "medications": meds,
+            "groups": groups,
+        },
     )
 
 
@@ -587,3 +628,79 @@ def ws_place_remove(hass, connection, msg) -> None:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "No such place")
         return
     connection.send_result(msg["id"], {"places": alerts.places})
+
+
+# --- medication groups -------------------------------------------------------------------
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/group/save",
+        **_ENTRY,
+        vol.Required("group"): dict,
+    }
+)
+@callback
+def ws_group_save(hass, connection, msg) -> None:
+    """Add a group, or change what is in it (by name). Doses that use the
+    group keep their entities and history: they refer to it by name."""
+    if (entry := _entry_for(hass, connection, msg)) is None:
+        return
+    o = entry.options
+    groups = list(o.get(CONF_GROUPS) or [])
+    names = [str(m.get(CONF_MED_NAME, "")) for m in o.get(CONF_MEDICATIONS) or []]
+    try:
+        record = group_record(msg["group"], groups, names)
+    except (AttributeError, TypeError, ValueError) as err:
+        _invalid(connection, msg, str(err))
+        return
+    name = record[CONF_GROUP_NAME].lower()
+    kept = [g for g in groups if str(g.get(CONF_GROUP_NAME, "")).lower() != name]
+    index = next(
+        (
+            i
+            for i, g in enumerate(groups)
+            if str(g.get(CONF_GROUP_NAME, "")).lower() == name
+        ),
+        len(kept),
+    )
+    kept.insert(index, record)
+    _save(hass, entry, {**o, CONF_GROUPS: kept})
+    connection.send_result(msg["id"], {"groups": kept})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/group/remove",
+        **_ENTRY,
+        vol.Required("name"): str,
+    }
+)
+@callback
+def ws_group_remove(hass, connection, msg) -> None:
+    """Delete a group that no dose uses."""
+    if (entry := _entry_for(hass, connection, msg)) is None:
+        return
+    o = entry.options
+    name = msg["name"].strip().lower()
+    using = [
+        d
+        for d in o.get(CONF_DOSES) or []
+        if name in {m.lower() for m in split_medications(str(d.get(CONF_MEDS, "")))}
+    ]
+    if using:
+        count = len(using)
+        connection.send_error(
+            msg["id"],
+            ERR_IN_USE,
+            f"{count} dose{'' if count == 1 else 's'} still use this group. "
+            "Take it out of them on Schedule first.",
+        )
+        return
+    groups = [
+        g
+        for g in o.get(CONF_GROUPS) or []
+        if str(g.get(CONF_GROUP_NAME, "")).lower() != name
+    ]
+    _save(hass, entry, {**o, CONF_GROUPS: groups})
+    connection.send_result(msg["id"], {"groups": groups})

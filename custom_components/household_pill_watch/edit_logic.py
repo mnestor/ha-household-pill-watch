@@ -13,6 +13,9 @@ from typing import Any
 from homeassistant.util import slugify
 
 from .const import (
+    CONF_AMOUNTS,
+    CONF_GROUP_MEDS,
+    CONF_GROUP_NAME,
     CONF_ANCHOR_DATE,
     CONF_ASK_UNITS,
     CONF_CYCLE_OFF,
@@ -126,7 +129,60 @@ def dose_from_input(user_input: dict[str, Any], today: date) -> dict[str, Any]:
         end = user_input.get(CONF_END_DATE)
         if end:
             dose[CONF_END_DATE] = str(end)[:10]
+    if CONF_AMOUNTS in user_input:
+        listed = {m.lower() for m in split_medications(str(dose[CONF_MEDS]))}
+        amounts = _amounts(user_input.get(CONF_AMOUNTS), listed)
+        if amounts:
+            dose[CONF_AMOUNTS] = amounts
     return dose
+
+
+def _amounts(raw: Any, allowed: set[str]) -> dict[str, float]:
+    """{medication: amount} for the allowed medications, positive amounts only."""
+    out: dict[str, float] = {}
+    for name, value in (raw or {}).items():
+        name = str(name).strip()
+        if name.lower() not in allowed:
+            continue
+        number = float(value)
+        if 0 < number <= 999:
+            out[name] = number
+    return out
+
+
+def group_record(
+    raw: dict[str, Any], groups: list[dict[str, Any]], medications: list[str]
+) -> dict[str, Any]:
+    """A medication group from form input: a name and the medications in it,
+    each with how many are used. Raises ValueError saying what is wrong."""
+    name = str(raw.get(CONF_GROUP_NAME, "") or "").strip()
+    if not name:
+        raise ValueError("name: required")
+    if split_medications(name) != [name]:
+        raise ValueError("name: cannot contain a comma, & or +")
+    meds: list[str] = []
+    for med in raw.get(CONF_GROUP_MEDS) or []:
+        med = str(med).strip()
+        if med and med.lower() not in {m.lower() for m in meds}:
+            meds.append(med)
+    if not meds:
+        raise ValueError("meds: choose at least one medication")
+    others = [
+        g for g in groups if str(g.get(CONF_GROUP_NAME, "")).lower() != name.lower()
+    ]
+    other_names = {str(g.get(CONF_GROUP_NAME, "")).lower() for g in others}
+    taken = {m.lower() for m in medications} | {
+        str(m).lower() for g in others for m in g.get(CONF_GROUP_MEDS) or []
+    }
+    if name.lower() in taken or name.lower() in {m.lower() for m in meds}:
+        raise ValueError("name: that is already the name of a medication")
+    if any(m.lower() in other_names for m in meds):
+        raise ValueError("meds: a group cannot contain another group")
+    record: dict[str, Any] = {CONF_GROUP_NAME: name, CONF_GROUP_MEDS: meds}
+    amounts = _amounts(raw.get(CONF_AMOUNTS), {m.lower() for m in meds})
+    if amounts:
+        record[CONF_AMOUNTS] = amounts
+    return record
 
 
 def keep_unsent(

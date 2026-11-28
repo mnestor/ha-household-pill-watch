@@ -8,11 +8,19 @@
 import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import {
+  AMOUNT,
   allMedications,
+  amountsFromForm,
+  amountsToForm,
   doseFormToPayload,
   doseMedications,
   doseStatus,
   doseToForm,
+  expandMeds,
+  fillAmounts,
+  isGroup,
+  membersLine,
+  resolveAmounts,
   scheduleText,
   slugify,
   splitMedications,
@@ -25,12 +33,13 @@ import {
 const API = "household_pill_watch";
 const CONFIGURE = "/config/integrations/integration/household_pill_watch";
 type Tab = "today" | "schedule" | "supplies" | "medications" | "alerts" | "pet" | "setup";
-type Editing = { kind: "dose" | "supply" | "medication"; key: any } | null;
+type Editing = { kind: "dose" | "supply" | "medication" | "group"; key: any } | null;
 
 const LABELS: Record<string, string> = {
   time: "Time",
   meds: "Medications",
   med_name: "Medication name",
+  name: "Group name",
   schedule_type: "Repeats",
   days: "Days",
   interval_days: "Every N days",
@@ -43,11 +52,10 @@ const LABELS: Record<string, string> = {
   max_per_day: "At most this many a day",
   anchor_date: "Start date",
   end_date: "End date",
-  dose_units: "Units used by this dose",
   ask_units: "Ask for the amount each time",
   supply_med: "Medication",
   supply_units: "On hand now",
-  supply_per_dose: "Used per dose",
+  supply_per_dose: "Used per dose, when a dose or group doesn't say",
   supply_threshold: "Warn when at or below",
   supply_refill_to: "A full supply is",
   supply_unit: "Counted in (tablets, ml...)",
@@ -80,7 +88,8 @@ const LABELS: Record<string, string> = {
 };
 
 const HELPERS: Record<string, string> = {
-  dose_units: "0 uses the medication's usual amount. Use decimals like 0.5 for half a pill.",
+  name: "Like \"Morning pills\". A dose uses the group by this name, so it cannot be changed later.",
+  meds: "",
   ask_units: "For a dose whose amount varies. You enter the amount when you mark it.",
   supply_cost: "0 means don't track cost.",
   supply_refills: "Counts down by one each refill. 0 means don't track.",
@@ -348,6 +357,7 @@ export class HouseholdPillWatchPanel extends LitElement {
     if (this.editing?.kind === "dose") return this.saveDose();
     if (this.editing?.kind === "supply") return this.saveSupply();
     if (this.editing?.kind === "medication") return this.saveMedication();
+    if (this.editing?.kind === "group") return this.saveGroup();
     if (this.tab === "alerts") return this.saveAlerts();
     if (this.tab === "pet") return this.savePetCare();
     return this.saveSetup();
@@ -427,13 +437,60 @@ export class HouseholdPillWatchPanel extends LitElement {
     this._formBase = snap(form);
   }
 
+  /** How many of a medication to assume until someone says: what its supply
+   * uses per dose, or one. */
+  private usualAmount = (med: string): number => {
+    const supply = (this.detail.supplies || []).find((s: any) => s.supply_med === med);
+    return supply ? Number(supply.supply_per_dose) || 1 : 1;
+  };
+
+  /** The medications a dose form lists itself (a group brings its own amounts). */
+  private ownMeds(form: any): string[] {
+    return (Array.isArray(form.meds) ? form.meds : []).filter((m: string) => !isGroup(m, this.detail.groups));
+  }
+
+  private withAmounts(form: any, meds: string[]): any {
+    return fillAmounts(form, meds, this.usualAmount);
+  }
+
   editDose(index: number | null): void {
-    this.open(
-      { kind: "dose", key: index },
-      index === null
-        ? { time: "08:00", meds: [], schedule_type: "weekdays", days: DAYS.map((d) => d.value), dose_units: 0, ask_units: false }
-        : doseToForm(this.detail.doses[index]),
-    );
+    const form = index === null
+      ? { time: "08:00", meds: [], schedule_type: "weekdays", days: DAYS.map((d) => d.value), ask_units: false }
+      : doseToForm(this.detail.doses[index]);
+    this.open({ kind: "dose", key: index }, this.withAmounts(form, this.ownMeds(form)));
+  }
+
+  editGroup(name: string | null): void {
+    const group = (this.detail.groups || []).find((g: any) => g.name === name);
+    const form = group
+      ? { meds: [...group.meds], ...amountsToForm(group.amounts) }
+      : { name: "", meds: [] };
+    this.open({ kind: "group", key: name }, this.withAmounts(form, form.meds));
+  }
+
+  async saveGroup(): Promise<boolean> {
+    const meds: string[] = this.form.meds || [];
+    const group = {
+      name: this.editing?.key ?? String(this.form.name || "").trim(),
+      meds,
+      amounts: amountsFromForm(this.form, meds) || {},
+    };
+    const ok = await this.run(
+      () => this.ws("group/save", { entry_id: this.detail.entry_id, group }), "Group saved");
+    if (ok) {
+      this.editing = null;
+      await this.reloadDetail();
+    }
+    return ok;
+  }
+
+  async deleteGroup(name: string): Promise<void> {
+    const ok = await this.run(
+      () => this.ws("group/remove", { entry_id: this.detail.entry_id, name }), `${name} deleted`);
+    if (ok) {
+      this.editing = null;
+      await this.reloadDetail();
+    }
   }
 
   async saveDose(): Promise<boolean> {
@@ -643,7 +700,8 @@ export class HouseholdPillWatchPanel extends LitElement {
 
   private haForm(schema: any[], data: any, onChange: (v: any) => void) {
     return html`<ha-form .hass=${this.hass} .data=${data} .schema=${schema}
-      .computeLabel=${(s: any) => LABELS[s.name] || s.name}
+      .computeLabel=${(s: any) => String(s.name).startsWith(AMOUNT)
+        ? `${String(s.name).slice(AMOUNT.length)}: how many each time` : LABELS[s.name] || s.name}
       .computeHelper=${(s: any) => HELPERS[s.name] || ""}
       @value-changed=${(ev: any) => onChange({ ...ev.detail.value })}></ha-form>`;
   }
@@ -800,6 +858,7 @@ export class HouseholdPillWatchPanel extends LitElement {
     const busy = this.acting === id;
     const pause = e.pause_switches?.[id];
     const loud = status.key === "due" || status.key === "missed";
+    const inside = membersLine(String(meds || ""), this.detail.groups, s.attributes.amounts);
     let actions: unknown = nothing;
     if (this.confirming === `skip:${id}`) {
       actions = this.ask("Skip this dose today? No more reminders for it today.", "Skip dose", "Keep dose",
@@ -831,7 +890,7 @@ export class HouseholdPillWatchPanel extends LitElement {
       <div class="item-what">
         <span class="time">${time}</span>
         <span class="chip ${status.key}">${this.chipLabel(status, s)}</span>
-        <span class="name">${meds}</span>
+        <span class="name">${meds}${inside ? html`<span class="meta">${inside}</span>` : nothing}</span>
       </div>
       ${actions}
     </div>`;
@@ -911,9 +970,9 @@ export class HouseholdPillWatchPanel extends LitElement {
       {
         name: "meds",
         required: true,
-        selector: { select: { multiple: true, custom_value: true, mode: "dropdown",
-          options: allMedications(this.detail.doses, this.detail.medications).map((m) => m.name) } },
+        selector: { select: { multiple: true, custom_value: true, mode: "dropdown", options: this.medOptions() } },
       },
+      ...this.ownMeds(this.form).map((m) => ({ name: AMOUNT + m, selector: NUM(0.25, 99, 0.25) })),
       {
         name: "schedule_type", required: true,
         selector: { select: { mode: "dropdown", options: opts([
@@ -923,8 +982,19 @@ export class HouseholdPillWatchPanel extends LitElement {
         ]) } },
       },
       ...typeFields(this.form.schedule_type).map((k) => all[k]),
-      { name: "dose_units", selector: NUM(0, 99, 0.25) },
       ...(this.form.schedule_type === "relative" ? [] : [{ name: "ask_units", selector: { boolean: {} } }]),
+    ];
+  }
+
+  /** What a dose can hold: the groups first, then every medication. */
+  private medOptions(): any[] {
+    const d = this.detail;
+    const groups: any[] = d.groups || [];
+    const names = allMedications(d.doses, d.medications, groups).map((m) => m.name);
+    if (!groups.length) return names;
+    return [
+      ...groups.map((g) => ({ value: g.name, label: `${g.name} (group: ${g.meds.join(", ")})` })),
+      ...names.map((n) => ({ value: n, label: n })),
     ];
   }
 
@@ -942,16 +1012,19 @@ export class HouseholdPillWatchPanel extends LitElement {
   private renderSchedule() {
     const d = this.detail;
     const adding = this.editing?.kind === "dose" && this.editing.key === null;
-    const form = () => this.haForm(this.doseSchema(), this.form, (v) => (this.form = v));
+    const form = () => this.haForm(this.doseSchema(), this.form,
+      (v) => (this.form = this.withAmounts(v, this.ownMeds(v))));
     return html`<div class="card">
       ${(d.doses || []).length
         ? d.doses.map((dose: any, i: number) => {
             const open = this.editing?.kind === "dose" && this.editing.key === i;
             const time = dose.schedule_type === "prn" ? "" : wallTime(`T${dose.time}`, d.setup?.time_format);
+            const inside = membersLine(String(dose.meds || ""), d.groups, resolveAmounts(dose, d.groups));
             return html`<div class="item">
               <div class="item-what">
                 <span class="time">${time}</span>
                 <span class="name">${dose.meds}
+                  ${inside ? html`<span class="meta">${inside}</span>` : nothing}
                   <span class="meta">${scheduleText(dose)}${dose.end_date ? ` until ${dose.end_date}` : ""}</span></span>
               </div>
               ${open
@@ -985,7 +1058,7 @@ export class HouseholdPillWatchPanel extends LitElement {
   private renderSupplies() {
     const d = this.detail;
     const e = d.entities || {};
-    const meds = doseMedications(d.doses);
+    const meds = doseMedications(d.doses, d.groups);
     const tracked = new Set((d.supplies || []).map((s: any) => s.supply_med));
     const untracked = meds.filter((m) => !tracked.has(m));
     const adding = this.editing?.kind === "supply" && !this.editing.key;
@@ -1056,16 +1129,22 @@ export class HouseholdPillWatchPanel extends LitElement {
   private renderMedications() {
     const d = this.detail;
     const details = new Map((d.medications || []).map((m: any) => [m.med_name, m]));
-    const meds = allMedications(d.doses, d.medications);
-    const fields = ["full_name", "strength", "brand", "prescribed_for", "dosage", "prescriber"];
+    const meds = allMedications(d.doses, d.medications, d.groups);
+    const fields = ["full_name", "strength", "brand", "prescribed_for", "dosage"];
     const adding = this.editing?.kind === "medication" && this.editing.key === null;
+    // Doctors already entered are offered, so a name is typed once.
+    const doctors = [...new Set((d.medications || []).map((m: any) => String(m.prescriber || "").trim())
+      .filter(Boolean))];
     const schema = [
       ...(adding ? [{ name: "med_name", required: true, selector: { text: {} } }] : []),
       ...fields.map((name) => ({ name, selector: { text: {} } })),
+      { name: "prescriber", selector: doctors.length
+        ? { select: { mode: "dropdown", custom_value: true, options: doctors } } : { text: {} } },
     ];
     const form = () => this.haForm(schema, this.form, (v) =>
       (this.form = adding ? v : { ...v, med_name: this.editing?.key }));
-    return html`<div class="card">
+    return html`${this.renderGroups()}<div class="card" data-card="medications">
+      <h3>Medications</h3>
       ${meds.map(({ name, scheduled }) => {
         const m: any = details.get(name) || {};
         const line = [m.full_name, m.strength, m.brand, m.prescribed_for && `for ${m.prescribed_for}`, m.dosage,
@@ -1096,12 +1175,64 @@ export class HouseholdPillWatchPanel extends LitElement {
     </div>`;
   }
 
+  /** Named sets of medications ("Morning pills") that doses use by name. */
+  private renderGroups() {
+    const d = this.detail;
+    const groups: any[] = d.groups || [];
+    const adding = this.editing?.kind === "group" && this.editing.key === null;
+    const names = allMedications(d.doses, d.medications, groups).map((m) => m.name);
+    const schema = (isNew: boolean) => [
+      ...(isNew ? [{ name: "name", required: true, selector: { text: {} } }] : []),
+      { name: "meds", required: true,
+        selector: { select: { multiple: true, custom_value: true, mode: "dropdown", options: names } } },
+      ...(this.form.meds || []).map((m: string) => ({ name: AMOUNT + m, selector: NUM(0.25, 99, 0.25) })),
+    ];
+    const form = (isNew: boolean) => this.haForm(schema(isNew), this.form,
+      (v) => (this.form = this.withAmounts(v, v.meds || [])));
+    return html`<div class="card" data-card="groups">
+      <h3>Groups</h3>
+      ${groups.length ? nothing : html`<div class="meta">A group is a named set of medications, like "Morning pills",
+        with how many of each. Put the group on a dose and one tap marks them all.</div>`}
+      ${groups.map((g) => {
+        const used = (d.doses || [])
+          .filter((dose: any) => splitMedications(String(dose.meds || "")).includes(g.name)).length;
+        const open = this.editing?.kind === "group" && this.editing.key === g.name;
+        return html`<div class="item">
+          <div class="item-what">
+            <span class="name">${g.name}
+              <span class="meta">${membersLine(g.name, groups, g.amounts)}</span>
+              <span class="meta">${used ? `Used by ${used} dose${used === 1 ? "" : "s"}` : "Not on any dose yet"}</span></span>
+          </div>
+          ${open ? nothing : html`<div class="item-actions"><button data-action="edit-group"
+            aria-label="Edit group: ${g.name}"
+            @click=${() => this.leave(() => this.editGroup(g.name))}>Edit</button></div>`}
+        </div>
+        ${open
+          ? html`<div class="editor"><h3 tabindex="-1">Edit ${g.name}</h3>${form(false)}
+              ${this.formFooter("Save group", () => this.saveGroup(), this.cancelEdit)}
+              ${used
+                ? html`<div class="meta removal">Used by ${used} dose${used === 1 ? "" : "s"}. Take it out of
+                    ${used === 1 ? "that dose" : "those doses"} on Schedule to delete it.</div>`
+                : this.removal("delete-group", "Delete this group",
+                    `Delete the group ${g.name}? Its medications stay on the list.`,
+                    "Delete group", "Keep", () => this.deleteGroup(g.name))}
+            </div>`
+          : nothing}`;
+      })}
+      ${adding
+        ? html`<div class="editor"><h3 tabindex="-1">Add a group</h3>${form(true)}
+            ${this.formFooter("Save group", () => this.saveGroup(), this.cancelEdit)}</div>`
+        : html`<div class="item-actions add"><button data-action="add-group"
+            @click=${() => this.leave(() => this.editGroup(null))}>Add a group</button></div>`}
+    </div>`;
+  }
+
   /** Stop taking it (details kept) or delete it. Either takes it out of every
    * dose, so the question says how many. */
   private medicationRemoval(name: string, scheduled: boolean) {
     if (this.leaving) return nothing;
     const count = (this.detail.doses || [])
-      .filter((d: any) => splitMedications(String(d.meds || "")).includes(name)).length;
+      .filter((d: any) => expandMeds(String(d.meds || ""), this.detail.groups).includes(name)).length;
     const doses = `${count} dose${count === 1 ? "" : "s"}`;
     if (this.confirming === "stop-med") {
       return html`<div class="removal">${this.ask(
