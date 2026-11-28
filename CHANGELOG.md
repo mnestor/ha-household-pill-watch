@@ -3,6 +3,7 @@
 ## 0.15.1
 
 - The Schedule tab says when each dose is next due: "Next: today, 8:00 PM", "Next: tomorrow, 9:00 AM", "Next: Monday, 8:00 AM" for a weekday dose seen at the weekend, a short date when it is more than a week away, and "Due now", "Missed today", "Paused" or "Not due again" where those apply. Dose switches expose `next_due_date` and `next_due_in_days`.
+- The people-and-pets list shows each one's next dose whenever it is, not only when it is later today: "next: today, 8:00 PM", "next: tomorrow, 9:00 AM", "next: Monday, 8:00 AM".
 
 ## 0.15.0
 

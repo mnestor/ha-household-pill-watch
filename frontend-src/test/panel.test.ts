@@ -61,6 +61,27 @@ describe("Pill Watch panel: who you land on", () => {
     expect(act(el, "back")).to.exist;
   });
 
+  it("says in the list when each one's next dose is, today or later", async () => {
+    const states = sonaStates();
+    const dose = (id: string, attributes: any, state = "off") => {
+      states[id] = { entity_id: id, state, attributes: { medications: "x", time_format: "12h", ...attributes } };
+    };
+    // Sonia: this morning's is due now (not "next"); tonight's is the next one.
+    dose("switch.s_eve", { scheduled_today: true, dose_time: "20:00", scheduled_at: "2099-11-28T20:00:00-05:00",
+      next_due_in_days: 0, next_due_date: "2026-11-28" });
+    // The cat: today's is given; a weekday dose comes Monday, a daily one tomorrow at 9.
+    dose("switch.c_day", { scheduled_today: true, dose_time: "09:00", scheduled_at: "2026-11-28T09:00:00-05:00",
+      next_due_in_days: 1, next_due_date: "2026-11-29" }, "on");
+    dose("switch.c_week", { scheduled_today: false, dose_time: "08:00", next_due_in_days: 2, next_due_date: "2026-11-30" });
+    const sonia = { ...PATIENT, entities: { ...PATIENT.entities, dose_switches: [SWITCH, "switch.s_eve"] } };
+    const cat = { ...CAT, entities: { ...CAT.entities, dose_switches: ["switch.c_day", "switch.c_week"] } };
+    const { el } = await mount({ [`${API}/patients`]: [sonia, cat] }, states);
+    const rows = [...el.shadowRoot.querySelectorAll(".patient-row")].map((r: any) => r.textContent.replace(/\s+/g, " "));
+    expect(rows[0]).to.contain("next: today, 8:00 PM");
+    expect(rows[1]).to.contain("next: tomorrow, 9:00 AM");
+    expect(rows[1]).not.to.contain("Monday");
+  });
+
   it("says in the list when someone's reminders are not being sent", async () => {
     const { el } = await mount({ [`${API}/patients`]: [PATIENT, CAT] });
     expect(q(el, ".patient-row").textContent).to.contain("Test mode");

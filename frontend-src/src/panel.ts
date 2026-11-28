@@ -21,6 +21,7 @@ import {
   fillAmounts,
   isGroup,
   membersLine,
+  nextDose,
   resolveAmounts,
   scheduleText,
   slugify,
@@ -712,8 +713,8 @@ export class HouseholdPillWatchPanel extends LitElement {
         const counts = statusCounts(doses, now);
         const delivery = this.st(p.entities?.alerts)?.state;
         const local = this.st(p.entities?.local_time);
-        const next = doses.find((s: any) => doseStatus(s, now).key === "upcoming" && s.attributes.scheduled_at);
-        const nextTime = next ? wallTime(next.attributes.scheduled_at, next.attributes.time_format) : "";
+        const next = nextDose((p.entities?.dose_switches || []).map((id: string) => this.st(id)),
+          now, this.hass.language);
         const words: Record<string, string> = { given: this.word(p.patient_type) };
         return html`<button class="patient-row" ?disabled=${this.acting === p.entry_id}
             @click=${() => this.openPatient(p.entry_id)}>
@@ -721,7 +722,7 @@ export class HouseholdPillWatchPanel extends LitElement {
           <span class="who">
             <span class="name">${p.patient}</span>
             <span class="meta">${p.patient_type === "person" ? "Person" : p.patient_type}${
-              local ? html` · ${local.state}` : nothing}${nextTime ? html` · next ${nextTime}` : nothing}</span>
+              local ? html` · ${local.state}` : nothing}${next ? html` · next: ${next}` : nothing}</span>
           </span>
           <span class="chips">
             ${(["missed", "due", "upcoming", "given", "skipped"] as const).map((k) =>

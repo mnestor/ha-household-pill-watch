@@ -272,3 +272,23 @@ export function dueDay(date: string | null | undefined, days: number | null | un
     ? day.toLocaleDateString(language, { weekday: "long" })
     : day.toLocaleDateString(language, { weekday: "short", month: "short", day: "numeric" });
 }
+
+/** The soonest dose still ahead across a person's dose switches, in words:
+ * "today, 8:00 PM", "tomorrow, 9:00 AM", "Monday, 8:00 AM". A dose that is
+ * due now or missed is not "next", and as-needed and paused doses never are. */
+export function nextDose(states: any[], now: number, language = "en"): string {
+  let best: { days: number; clock: string; label: string } | null = null;
+  for (const state of states) {
+    const a = state?.attributes || {};
+    const days = a.next_due_in_days;
+    if (days === null || days === undefined || a.schedule_type === "prn" || a.paused) continue;
+    if (a.relative && Number(a.chain_position) > 0) continue; // timed from the dose before it
+    if (days === 0 && doseStatus(state, now).key !== "upcoming") continue;
+    const clock = (days === 0 && /T(\d{2}:\d{2})/.exec(a.scheduled_at || "")?.[1]) || String(a.dose_time || "").slice(0, 5);
+    if (!clock) continue;
+    if (!best || days < best.days || (days === best.days && clock < best.clock)) {
+      best = { days, clock, label: `${dueDay(a.next_due_date, days, language)}, ${wallTime(`T${clock}`, a.time_format)}` };
+    }
+  }
+  return best ? best.label : "";
+}
