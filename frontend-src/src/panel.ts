@@ -223,13 +223,15 @@ export class HouseholdPillWatchPanel extends LitElement {
     return base;
   }
 
+  private petBase(): any {
+    const settings = this.detail.settings;
+    return { caretakers: settings.caretakers || [], travels_with: settings.travels_with || "" };
+  }
+
   private resetForms(): void {
     const d = this.detail;
     this.alertsForm = this.alertsBase();
-    this.petForm = {
-      caretakers: d.settings.caretakers || [],
-      travels_with: d.settings.travels_with || "",
-    };
+    this.petForm = this.petBase();
     this.setupForm = { ...(d.setup || {}) };
   }
 
@@ -262,20 +264,21 @@ export class HouseholdPillWatchPanel extends LitElement {
 
   // --- unsaved changes ------------------------------------------------------------------
 
+  /** A settings form differs from what is saved when any field does. Home
+   * Assistant's form turns an emptied field into undefined, null or "", and an
+   * emptied list into []: all of those are "nothing". */
   private differs(form: any, base: any): boolean {
-    return Object.keys(form).some((k) => snap(form[k]) !== snap(base?.[k]));
+    const tidy = (v: unknown) =>
+      (v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length) ? null : v);
+    return Object.keys(form).some((k) => snap(tidy(form[k])) !== snap(tidy(base?.[k])));
   }
 
   private dirty(): boolean {
     if (!this.detail) return false;
     if (this.editing) return snap(this.form) !== this._formBase;
-    const d = this.detail;
     if (this.tab === "alerts") return this.differs(this.alertsForm, this.alertsBase());
-    if (this.tab === "pet") {
-      return snap(this.petForm.caretakers || []) !== snap(d.settings.caretakers || [])
-        || (this.petForm.travels_with || "") !== (d.settings.travels_with || "");
-    }
-    if (this.tab === "setup") return this.differs(this.setupForm, d.setup);
+    if (this.tab === "pet") return this.differs(this.petForm, this.petBase());
+    if (this.tab === "setup") return this.differs(this.setupForm, this.detail.setup);
     return false;
   }
 
@@ -1064,6 +1067,28 @@ export class HouseholdPillWatchPanel extends LitElement {
     ];
   }
 
+  /** An editor opened in place under its row: a heading, the form, Save and
+   * Cancel, and under those whatever removes the thing. */
+  private editor(
+    title: string, form: unknown, saveLabel: string, save: () => Promise<any>,
+    below: unknown = nothing, note: unknown = nothing,
+  ) {
+    return html`<div class="editor"><h3 tabindex="-1">${title}</h3>${form}${note}
+      ${this.formFooter(saveLabel, save, this.cancelEdit)}${below}</div>`;
+  }
+
+  /** The button under a list that opens the editor to add one. */
+  private addButton(label: string, open: () => void, action = "add", primary = true) {
+    return html`<div class="item-actions add"><button class=${primary ? "primary" : ""} data-action=${action}
+      @click=${() => this.leave(open)}>${label}</button></div>`;
+  }
+
+  /** A row's Edit button. */
+  private editButton(label: string, open: () => void, action = "edit") {
+    return html`<div class="item-actions"><button data-action=${action} aria-label=${label}
+      @click=${() => this.leave(open)}>Edit</button></div>`;
+  }
+
   /** The destructive action sits alone under the form, apart from Save, and
    * asks before it acts. */
   private removal(key: string, label: string, question: string, yes: string, no: string, onYes: () => Promise<any>) {
@@ -1101,27 +1126,20 @@ export class HouseholdPillWatchPanel extends LitElement {
               </div>
               ${open
                 ? nothing
-                : html`<div class="item-actions"><button data-action="edit"
-                    aria-label="Edit: ${dose.meds}${time ? `, ${time}` : ""}"
-                    @click=${() => this.leave(() => this.editDose(i))}>Edit</button></div>`}
+                : this.editButton(`Edit: ${dose.meds}${time ? `, ${time}` : ""}`, () => this.editDose(i))}
             </div>
             ${open
-              ? html`<div class="editor"><h3 tabindex="-1">Edit dose</h3>
-                  ${form()}
-                  ${this.formFooter("Save dose", () => this.saveDose(), this.cancelEdit)}
-                  ${this.removal("delete-dose", "Delete this dose",
+              ? this.editor("Edit dose", form(), "Save dose", () => this.saveDose(),
+                  this.removal("delete-dose", "Delete this dose",
                     `Delete the ${time || "as-needed"} dose (${dose.meds})? Its reminders stop.`,
-                    "Delete dose", "Keep dose", () => this.deleteDose(i))}
-                </div>`
+                    "Delete dose", "Keep dose", () => this.deleteDose(i)))
               : nothing}`;
           })
         : html`<div class="muted">No doses yet.</div>`}
       <div class="meta">For something taken only when needed, turn on "Take as needed" on the medication.</div>
       ${adding
-        ? html`<div class="editor"><h3 tabindex="-1">Add a dose</h3>${form()}
-            ${this.formFooter("Save dose", () => this.saveDose(), this.cancelEdit)}</div>`
-        : html`<div class="item-actions add"><button class="primary" data-action="add"
-            @click=${() => this.leave(() => this.editDose(null))}>Add a dose</button></div>`}
+        ? this.editor("Add a dose", form(), "Save dose", () => this.saveDose())
+        : this.addButton("Add a dose", () => this.editDose(null))}
     </div>`;
   }
 
@@ -1211,22 +1229,16 @@ export class HouseholdPillWatchPanel extends LitElement {
                   </div>`}
             </div>
             ${open
-              ? html`<div class="editor"><h3 tabindex="-1">Edit supply</h3>${form()}
-                  ${this.formFooter("Save supply", () => this.saveSupply(), this.cancelEdit)}
-                  ${this.removal("remove-supply", "Stop tracking this supply",
-                    `Stop tracking the supply of ${med}?`, "Stop tracking", "Keep", () => this.deleteSupply(med))}
-                </div>`
+              ? this.editor("Edit supply", form(), "Save supply", () => this.saveSupply(),
+                  this.removal("remove-supply", "Stop tracking this supply",
+                    `Stop tracking the supply of ${med}?`, "Stop tracking", "Keep", () => this.deleteSupply(med)))
               : nothing}`;
           })
         : html`<div class="muted">No supplies tracked yet.${meds.length
             ? "" : " Add a medication first: a supply belongs to a medication."}</div>`}
       ${adding
-        ? html`<div class="editor"><h3 tabindex="-1">Track a supply</h3>${form()}
-            ${this.formFooter("Save supply", () => this.saveSupply(), this.cancelEdit)}</div>`
-        : untracked.length
-          ? html`<div class="item-actions add"><button class="primary" data-action="add"
-              @click=${() => this.leave(() => this.editSupply(null))}>Track a supply</button></div>`
-          : nothing}
+        ? this.editor("Track a supply", form(), "Save supply", () => this.saveSupply())
+        : untracked.length ? this.addButton("Track a supply", () => this.editSupply(null)) : nothing}
     </div>`;
   }
 
@@ -1271,24 +1283,19 @@ export class HouseholdPillWatchPanel extends LitElement {
             ${scheduled ? nothing
               : html`<span class="chip">${m.stopped ? `Stopped ${m.stopped}` : "Not scheduled"}</span>`}
           </div>
-          ${open ? nothing : html`<div class="item-actions"><button data-action="edit" aria-label="Edit: ${name}"
-            @click=${() => this.leave(() => this.editMedication(name))}>Edit</button></div>`}
+          ${open ? nothing : this.editButton(`Edit: ${name}`, () => this.editMedication(name))}
         </div>
         ${open
-          ? html`<div class="editor"><h3 tabindex="-1">Details</h3>${form()}
-              ${renaming ? html`<div class="meta">Renaming ${name}. Its supply, groups and doses follow the new
-                name.</div>` : nothing}
-              ${this.formFooter("Save medication", () => this.saveMedication(), this.cancelEdit)}
-              ${this.medicationRemoval(name, scheduled)}
-            </div>`
+          ? this.editor("Details", form(), "Save medication", () => this.saveMedication(),
+              this.medicationRemoval(name, scheduled),
+              renaming ? html`<div class="meta">Renaming ${name}. Its supply, groups and doses follow the new
+                name.</div>` : nothing)
           : nothing}`;
       })}
       ${meds.length ? nothing : html`<div class="muted">No medications yet.</div>`}
       ${adding
-        ? html`<div class="editor"><h3 tabindex="-1">Add a medication</h3>${form()}
-            ${this.formFooter("Save medication", () => this.saveMedication(), this.cancelEdit)}</div>`
-        : html`<div class="item-actions add"><button class="primary" data-action="add"
-            @click=${() => this.leave(() => this.editMedication(null))}>Add a medication</button></div>`}
+        ? this.editor("Add a medication", form(), "Save medication", () => this.saveMedication())
+        : this.addButton("Add a medication", () => this.editMedication(null))}
     </div>`;
   }
 
@@ -1320,27 +1327,21 @@ export class HouseholdPillWatchPanel extends LitElement {
               <span class="meta">${membersLine(g.name, groups, g.amounts)}</span>
               <span class="meta">${used ? `Used by ${used} dose${used === 1 ? "" : "s"}` : "Not on any dose yet"}</span></span>
           </div>
-          ${open ? nothing : html`<div class="item-actions"><button data-action="edit-group"
-            aria-label="Edit group: ${g.name}"
-            @click=${() => this.leave(() => this.editGroup(g.name))}>Edit</button></div>`}
+          ${open ? nothing
+            : this.editButton(`Edit group: ${g.name}`, () => this.editGroup(g.name), "edit-group")}
         </div>
         ${open
-          ? html`<div class="editor"><h3 tabindex="-1">Edit ${g.name}</h3>${form(false)}
-              ${this.formFooter("Save group", () => this.saveGroup(), this.cancelEdit)}
-              ${used
-                ? html`<div class="meta removal">Used by ${used} dose${used === 1 ? "" : "s"}. Take it out of
-                    ${used === 1 ? "that dose" : "those doses"} on Schedule to delete it.</div>`
-                : this.removal("delete-group", "Delete this group",
-                    `Delete the group ${g.name}? Its medications stay on the list.`,
-                    "Delete group", "Keep", () => this.deleteGroup(g.name))}
-            </div>`
+          ? this.editor(`Edit ${g.name}`, form(false), "Save group", () => this.saveGroup(), used
+              ? html`<div class="meta removal">Used by ${used} dose${used === 1 ? "" : "s"}. Take it out of
+                  ${used === 1 ? "that dose" : "those doses"} on Schedule to delete it.</div>`
+              : this.removal("delete-group", "Delete this group",
+                  `Delete the group ${g.name}? Its medications stay on the list.`,
+                  "Delete group", "Keep", () => this.deleteGroup(g.name)))
           : nothing}`;
       })}
       ${adding
-        ? html`<div class="editor"><h3 tabindex="-1">Add a group</h3>${form(true)}
-            ${this.formFooter("Save group", () => this.saveGroup(), this.cancelEdit)}</div>`
-        : html`<div class="item-actions add"><button data-action="add-group"
-            @click=${() => this.leave(() => this.editGroup(null))}>Add a group</button></div>`}
+        ? this.editor("Add a group", form(true), "Save group", () => this.saveGroup())
+        : this.addButton("Add a group", () => this.editGroup(null), "add-group", false)}
     </div>`;
   }
 

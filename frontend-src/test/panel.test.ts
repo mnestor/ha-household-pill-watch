@@ -799,6 +799,21 @@ describe("Pill Watch panel: unsaved changes", () => {
     expect(el.tab).to.equal("today");
   });
 
+  it("guards changed caretakers, and does not mistake an emptied field for a change", async () => {
+    const { el } = await one({}, sonaStates(), undefined, { ...DETAIL, person: null });
+    await goto(el, "pet");
+    el.petForm = { caretakers: [], travels_with: undefined }; // what the form holds after clearing a blank field
+    await el.updateComplete;
+    await click(el, "[data-tab='today']");
+    expect(el.tab).to.equal("today");
+    await goto(el, "pet");
+    el.petForm = { ...el.petForm, caretakers: ["person.mike"] };
+    await el.updateComplete;
+    await click(el, "[data-tab='today']");
+    expect(el.tab).to.equal("pet");
+    expect(text(el)).to.contain("You changed the caretakers and haven't saved it.");
+  });
+
   it("guards changed alert settings too", async () => {
     const { el } = await one();
     await goto(el, "alerts");
