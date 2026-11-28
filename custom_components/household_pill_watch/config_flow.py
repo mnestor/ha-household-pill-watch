@@ -23,6 +23,11 @@ from .edit_logic import (
     medication_record,
     supply_record,
 )
+from .entity_cleanup import (
+    prune_dose_entities,
+    prune_stale_dose_entities,
+    prune_supply_entities,
+)
 from .patient_clock import phone_devices_for_person
 from .const import (
     CONF_ANCHOR_DATE,
@@ -117,12 +122,8 @@ from .const import (
     DEFAULT_SUPPLY_UNITS,
     DEFAULT_TIME_FORMAT,
     DOMAIN,
-    SCHEDULE_PRN,
     SUPPLY_UNITS,
-    dose_max_per_day,
-    dose_min_interval_hours,
     expand_dose_times,
-    partial_skip_meds,
     split_medications,
 )
 
@@ -946,87 +947,15 @@ class MedicationReminderOptionsFlow(config_entries.OptionsFlow):
         )
 
     def _prune_dose_entity(self, dose: dict[str, Any]) -> None:
-        """Remove all of a dose's entities from the registry so none linger as
-        "unavailable" when the dose is removed, or when an edit changes its time
-        or medications (which moves it to a new entity id). Covers the switch and
-        every auxiliary entity a dose can create: the amount number, the per-med
-        skip buttons, and (for as-needed/PRN doses) the log-dose button and the
-        last-taken, doses-today, days-this-month, and dose-guard entities."""
-        time = str(dose.get(CONF_TIME, ""))[:5]
-        meds = str(dose.get(CONF_MEDS, ""))
-        slug = slugify(time + "_" + meds)
-        eid = self._entry.entry_id
-        targets = [("switch", f"{eid}_{slug}")]
-        targets.extend(self._dose_aux_ids(dose, include_all=True))
-        registry = er.async_get(self.hass)
-        for domain, unique_id in targets:
-            entity_id = registry.async_get_entity_id(domain, DOMAIN, unique_id)
-            if entity_id:
-                registry.async_remove(entity_id)
-
-    def _dose_aux_ids(
-        self, dose: dict[str, Any], include_all: bool = False
-    ) -> set[tuple[str, str]]:
-        """The (domain, unique_id) of a dose's auxiliary entities (everything
-        except the dose switch), by its schedule type and options.
-
-        With ``include_all`` the per-type conditions are ignored and every
-        possible auxiliary id is returned, so a full prune catches an entity even
-        if the stored dose's options have since drifted.
-        """
-        time = str(dose.get(CONF_TIME, ""))[:5]
-        meds = str(dose.get(CONF_MEDS, ""))
-        slug = slugify(time + "_" + meds)
-        eid = self._entry.entry_id
-        stype = dose.get(CONF_SCHEDULE_TYPE) or ""
-        ids: set[tuple[str, str]] = set()
-        if include_all or stype == SCHEDULE_PRN:
-            ids.add(("button", f"{eid}_logdose_{slug}"))
-            ids.add(("sensor", f"{eid}_lasttaken_{slug}"))
-            ids.add(("sensor", f"{eid}_dosestoday_{slug}"))
-            ids.add(("sensor", f"{eid}_daysmonth_{slug}"))
-            if include_all or dose_min_interval_hours(dose) or dose_max_per_day(dose):
-                ids.add(("binary_sensor", f"{eid}_doseguard_{slug}"))
-        if include_all or stype != SCHEDULE_PRN:
-            if include_all or dose.get(CONF_ASK_UNITS):
-                ids.add(("number", f"{eid}_amount_{slug}"))
-            if include_all or self._entry.options.get(CONF_SKIP_BUTTONS):
-                for med in partial_skip_meds(meds, stype):
-                    ids.add(("button", f"{eid}_skipbtn_{slug}_{slugify(med)}"))
-            if include_all or self._entry.options.get(CONF_PAUSE_SWITCHES):
-                ids.add(("switch", f"{eid}_pause_{slug}"))
-        return ids
+        prune_dose_entities(self.hass, self._entry, dose)
 
     def _prune_stale_dose_entities(
         self, old_dose: dict[str, Any], new_dose: dict[str, Any]
     ) -> None:
-        """On an in-place dose edit (same time + medications), remove the
-        auxiliary entities the new configuration no longer creates, so none
-        linger as "unavailable" (e.g. the PRN entities when a dose changes from
-        as-needed to a schedule). The dose switch is kept, so its state survives."""
-        stale = self._dose_aux_ids(old_dose) - self._dose_aux_ids(new_dose)
-        if not stale:
-            return
-        registry = er.async_get(self.hass)
-        for domain, unique_id in stale:
-            entity_id = registry.async_get_entity_id(domain, DOMAIN, unique_id)
-            if entity_id:
-                registry.async_remove(entity_id)
+        prune_stale_dose_entities(self.hass, self._entry, old_dose, new_dose)
 
     def _prune_supply_entity(self, supply: dict[str, Any]) -> None:
-        """Remove a supply's number and refill-button entities from the registry
-        so they do not linger as "unavailable" after the supply is removed."""
-        slug = slugify(str(supply.get(CONF_SUPPLY_MED, "")).strip())
-        eid = self._entry.entry_id
-        targets = [
-            ("number", f"{eid}_supply_{slug}"),
-            ("button", f"{eid}_refill_{slug}"),
-        ]
-        registry = er.async_get(self.hass)
-        for domain, unique_id in targets:
-            entity_id = registry.async_get_entity_id(domain, DOMAIN, unique_id)
-            if entity_id:
-                registry.async_remove(entity_id)
+        prune_supply_entities(self.hass, self._entry, supply)
 
     def _dose_medications(self) -> list[str]:
         """Distinct medications used across this patient's doses, sorted."""

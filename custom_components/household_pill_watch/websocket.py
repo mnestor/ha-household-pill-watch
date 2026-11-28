@@ -1,64 +1,410 @@
-"""Websocket API for the panel's Settings area (this project's settings only)."""
+"""Websocket API behind the Pill Watch panel.
+
+Every command except `patients` takes an entry_id and is allowed only for a
+user who may manage that patient (see access.py): their own patient, pets they
+care for, or anyone for admins. Writes validate with edit_logic / settings,
+save to the patient's config entry options, and the patient reloads.
+"""
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import voluptuous as vol
 from homeassistant.components import websocket_api
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.util import dt as dt_util
 
-from .const import CONF_PATIENT, CONF_PATIENT_TYPE, DOMAIN
+from .access import can_manage, manageable_entry_ids
+from .const import (
+    CONF_CARETAKERS,
+    CONF_DOSES,
+    CONF_MED_NAME,
+    CONF_MEDICATIONS,
+    CONF_MEDS,
+    CONF_NAG_INTERVAL,
+    CONF_NAG_MINUTES,
+    CONF_PATIENT,
+    CONF_PATIENT_TYPE,
+    CONF_PERSON,
+    CONF_PHONE_DEVICE,
+    CONF_RESET_TIME,
+    CONF_SUPPLIES,
+    CONF_SUPPLY_MED,
+    CONF_TIME_FORMAT,
+    DEFAULT_NAG_INTERVAL,
+    DEFAULT_NAG_MINUTES,
+    DEFAULT_RESET_TIME,
+    DEFAULT_TIME_FORMAT,
+    DOMAIN,
+    split_medications,
+)
+from .edit_logic import (
+    dose_errors,
+    dose_from_input,
+    dose_key,
+    dose_key_exists,
+    medication_record,
+    supply_record,
+)
+from .entity_cleanup import (
+    prune_dose_entities,
+    prune_stale_dose_entities,
+    prune_supply_entities,
+)
 from .settings import apply_settings, current_settings
+
+ERR_DUPLICATE = "duplicate"
+_ENTRY = {vol.Required("entry_id"): str}
+_HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$")
+
+REMINDER_SCHEMA = vol.Schema(
+    {
+        vol.Optional(CONF_TIME_FORMAT): vol.In(["12h", "24h"]),
+        vol.Optional(CONF_RESET_TIME): vol.All(str, vol.Match(_HHMM)),
+        vol.Optional(CONF_NAG_MINUTES): vol.All(vol.Coerce(int), vol.Range(5, 720)),
+        vol.Optional(CONF_NAG_INTERVAL): vol.All(vol.Coerce(int), vol.Range(5, 120)),
+    },
+    extra=vol.PREVENT_EXTRA,
+)
 
 
 @callback
 def async_register(hass: HomeAssistant) -> None:
-    websocket_api.async_register_command(hass, ws_get_settings)
-    websocket_api.async_register_command(hass, ws_update_settings)
+    for handler in (
+        ws_patients,
+        ws_patient,
+        ws_dose_save,
+        ws_dose_remove,
+        ws_supply_save,
+        ws_supply_remove,
+        ws_medication_save,
+        ws_medication_remove,
+        ws_reminder_save,
+        ws_get_settings,
+        ws_update_settings,
+    ):
+        websocket_api.async_register_command(hass, handler)
 
 
-@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/settings/get"})
+# --- helpers ------------------------------------------------------------------------
+
+
+def _entry_for(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+) -> ConfigEntry | None:
+    """The patient's entry if this user may manage it; sends the error if not."""
+    entry = hass.config_entries.async_get_entry(msg["entry_id"])
+    if entry is None or entry.domain != DOMAIN:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "No such patient")
+        return None
+    if not can_manage(hass, connection.user, entry.entry_id):
+        connection.send_error(
+            msg["id"], websocket_api.ERR_UNAUTHORIZED, "You can't manage this patient"
+        )
+        return None
+    return entry
+
+
+def _save(hass: HomeAssistant, entry: ConfigEntry, options: dict[str, Any]) -> None:
+    hass.config_entries.async_update_entry(entry, options=options)
+
+
+def _summary(entry: ConfigEntry) -> dict[str, Any]:
+    o = entry.options
+    return {
+        "entry_id": entry.entry_id,
+        "patient": entry.data.get(CONF_PATIENT, entry.title),
+        "patient_type": o.get(CONF_PATIENT_TYPE, "person"),
+        "person": o.get(CONF_PERSON),
+        "caretakers": list(o.get(CONF_CARETAKERS) or []),
+    }
+
+
+def _invalid(connection, msg, message: str) -> None:
+    connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, message)
+
+
+# --- read ---------------------------------------------------------------------------
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/patients"})
 @callback
-def ws_get_settings(
-    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
-) -> None:
-    """Every patient's settings (readable by any logged-in user)."""
+def ws_patients(hass, connection, msg) -> None:
+    """The patients this user may manage."""
+    ids = manageable_entry_ids(hass, connection.user)
     connection.send_result(
         msg["id"],
         [
-            {
-                "entry_id": entry.entry_id,
-                "patient": entry.data.get(CONF_PATIENT, entry.title),
-                "patient_type": entry.options.get(CONF_PATIENT_TYPE, "person"),
-                "settings": current_settings(dict(entry.options)),
-            }
-            for entry in hass.config_entries.async_entries(DOMAIN)
+            _summary(e)
+            for e in hass.config_entries.async_entries(DOMAIN)
+            if e.entry_id in ids
         ],
     )
 
 
-@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/patient", **_ENTRY})
+@callback
+def ws_patient(hass, connection, msg) -> None:
+    """Everything about one patient, for the panel's tabs."""
+    if (entry := _entry_for(hass, connection, msg)) is None:
+        return
+    o = entry.options
+    connection.send_result(
+        msg["id"],
+        {
+            **_summary(entry),
+            "phone_device": o.get(CONF_PHONE_DEVICE),
+            "doses": list(o.get(CONF_DOSES) or []),
+            "supplies": list(o.get(CONF_SUPPLIES) or []),
+            "medications": list(o.get(CONF_MEDICATIONS) or []),
+            "reminder": {
+                CONF_TIME_FORMAT: o.get(CONF_TIME_FORMAT, DEFAULT_TIME_FORMAT),
+                CONF_RESET_TIME: o.get(CONF_RESET_TIME, DEFAULT_RESET_TIME),
+                CONF_NAG_MINUTES: o.get(CONF_NAG_MINUTES, DEFAULT_NAG_MINUTES),
+                CONF_NAG_INTERVAL: o.get(CONF_NAG_INTERVAL, DEFAULT_NAG_INTERVAL),
+            },
+            "settings": current_settings(dict(o)),
+        },
+    )
+
+
+# --- doses --------------------------------------------------------------------------
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/dose/save",
+        **_ENTRY,
+        vol.Optional("index"): vol.Coerce(int),
+        vol.Required("dose"): dict,
+    }
+)
+@callback
+def ws_dose_save(hass, connection, msg) -> None:
+    """Add a dose, or replace the one at `index`."""
+    if (entry := _entry_for(hass, connection, msg)) is None:
+        return
+    raw = msg["dose"]
+    errors = dose_errors(raw)
+    if errors:
+        _invalid(connection, msg, ", ".join(f"{k}: {v}" for k, v in errors.items()))
+        return
+    try:
+        dose = dose_from_input(raw, dt_util.now().date())
+    except (KeyError, TypeError, ValueError) as err:
+        _invalid(connection, msg, f"dose: {err}")
+        return
+    doses = list(entry.options.get(CONF_DOSES) or [])
+    index = msg.get("index")
+    if index is not None and not 0 <= index < len(doses):
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "No such dose")
+        return
+    if dose_key_exists(doses, dose, skip_index=index):
+        connection.send_error(
+            msg["id"], ERR_DUPLICATE, "A dose with this time and medications exists"
+        )
+        return
+    if index is None:
+        doses.append(dose)
+    else:
+        old = doses[index]
+        if dose_key(old) != dose_key(dose):
+            prune_dose_entities(hass, entry, old)
+        else:
+            prune_stale_dose_entities(hass, entry, old, dose)
+        doses[index] = dose
+    _save(hass, entry, {**entry.options, CONF_DOSES: doses})
+    connection.send_result(msg["id"], {"doses": doses})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/dose/remove",
+        **_ENTRY,
+        vol.Required("index"): int,
+    }
+)
+@callback
+def ws_dose_remove(hass, connection, msg) -> None:
+    if (entry := _entry_for(hass, connection, msg)) is None:
+        return
+    doses = list(entry.options.get(CONF_DOSES) or [])
+    if not 0 <= msg["index"] < len(doses):
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "No such dose")
+        return
+    removed = doses.pop(msg["index"])
+    prune_dose_entities(hass, entry, removed)
+    _save(hass, entry, {**entry.options, CONF_DOSES: doses})
+    connection.send_result(msg["id"], {"doses": doses})
+
+
+# --- supplies -----------------------------------------------------------------------
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/supply/save",
+        **_ENTRY,
+        vol.Required("supply"): dict,
+    }
+)
+@callback
+def ws_supply_save(hass, connection, msg) -> None:
+    """Add or replace the supply for one medication (it must be in a dose)."""
+    if (entry := _entry_for(hass, connection, msg)) is None:
+        return
+    raw = msg["supply"]
+    med = str(raw.get(CONF_SUPPLY_MED, "")).strip()
+    dose_meds = {
+        m
+        for d in entry.options.get(CONF_DOSES) or []
+        for m in split_medications(str(d.get(CONF_MEDS, "")))
+    }
+    if med not in dose_meds:
+        _invalid(connection, msg, "supply_med: no dose lists this medication")
+        return
+    try:
+        record = supply_record(med, raw)
+    except (KeyError, TypeError, ValueError) as err:
+        _invalid(connection, msg, f"supply: missing or invalid {err}")
+        return
+    supplies = [
+        s
+        for s in entry.options.get(CONF_SUPPLIES) or []
+        if s.get(CONF_SUPPLY_MED) != med
+    ]
+    supplies.append(record)
+    _save(hass, entry, {**entry.options, CONF_SUPPLIES: supplies})
+    connection.send_result(msg["id"], {"supplies": supplies})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/supply/remove",
+        **_ENTRY,
+        vol.Required("med"): str,
+    }
+)
+@callback
+def ws_supply_remove(hass, connection, msg) -> None:
+    if (entry := _entry_for(hass, connection, msg)) is None:
+        return
+    keep, gone = [], []
+    for s in entry.options.get(CONF_SUPPLIES) or []:
+        (gone if s.get(CONF_SUPPLY_MED) == msg["med"] else keep).append(s)
+    for supply in gone:
+        prune_supply_entities(hass, entry, supply)
+    _save(hass, entry, {**entry.options, CONF_SUPPLIES: keep})
+    connection.send_result(msg["id"], {"supplies": keep})
+
+
+# --- medication details ----------------------------------------------------------------
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/medication/save",
+        **_ENTRY,
+        vol.Required("medication"): dict,
+    }
+)
+@callback
+def ws_medication_save(hass, connection, msg) -> None:
+    if (entry := _entry_for(hass, connection, msg)) is None:
+        return
+    name = str(msg["medication"].get(CONF_MED_NAME, "")).strip()
+    if not name:
+        _invalid(connection, msg, "med_name: required")
+        return
+    record = medication_record(name, msg["medication"])
+    meds = [
+        m
+        for m in entry.options.get(CONF_MEDICATIONS) or []
+        if m.get(CONF_MED_NAME) != name
+    ]
+    meds.append(record)
+    _save(hass, entry, {**entry.options, CONF_MEDICATIONS: meds})
+    connection.send_result(msg["id"], {"medications": meds})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/medication/remove",
+        **_ENTRY,
+        vol.Required("name"): str,
+    }
+)
+@callback
+def ws_medication_remove(hass, connection, msg) -> None:
+    if (entry := _entry_for(hass, connection, msg)) is None:
+        return
+    meds = [
+        m
+        for m in entry.options.get(CONF_MEDICATIONS) or []
+        if m.get(CONF_MED_NAME) != msg["name"]
+    ]
+    _save(hass, entry, {**entry.options, CONF_MEDICATIONS: meds})
+    connection.send_result(msg["id"], {"medications": meds})
+
+
+# --- reminder and alert settings ---------------------------------------------------------
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/reminder/save",
+        **_ENTRY,
+        vol.Required("reminder"): dict,
+    }
+)
+@callback
+def ws_reminder_save(hass, connection, msg) -> None:
+    """Latest-dose window, nag interval, time format, daily reset."""
+    if (entry := _entry_for(hass, connection, msg)) is None:
+        return
+    try:
+        changes = REMINDER_SCHEMA(msg["reminder"])
+    except vol.Invalid as err:
+        _invalid(connection, msg, str(err))
+        return
+    _save(hass, entry, {**entry.options, **changes})
+    connection.send_result(msg["id"], changes)
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/settings/get"})
+@callback
+def ws_get_settings(hass, connection, msg) -> None:
+    """Alert, travel and pet-care settings of the patients this user manages."""
+    ids = manageable_entry_ids(hass, connection.user)
+    connection.send_result(
+        msg["id"],
+        [
+            {**_summary(e), "settings": current_settings(dict(e.options))}
+            for e in hass.config_entries.async_entries(DOMAIN)
+            if e.entry_id in ids
+        ],
+    )
+
+
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/settings/update",
-        vol.Required("entry_id"): str,
+        **_ENTRY,
         vol.Required("settings"): dict,
     }
 )
 @callback
-def ws_update_settings(
-    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
-) -> None:
-    """Change a patient's settings (admins only); the patient reloads."""
-    entry = hass.config_entries.async_get_entry(msg["entry_id"])
-    if entry is None or entry.domain != DOMAIN:
-        connection.send_error(msg["id"], "not_found", "No such patient")
+def ws_update_settings(hass, connection, msg) -> None:
+    """Alerts (delivery, zones, critical, travel, watch) and pet care."""
+    if (entry := _entry_for(hass, connection, msg)) is None:
         return
     try:
         options = apply_settings(dict(entry.options), msg["settings"])
     except vol.Invalid as err:
-        connection.send_error(msg["id"], "invalid_format", str(err))
+        _invalid(connection, msg, str(err))
         return
-    hass.config_entries.async_update_entry(entry, options=options)
+    _save(hass, entry, options)
     connection.send_result(msg["id"], current_settings(options))
