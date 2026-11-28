@@ -13,6 +13,10 @@ from typing import Any
 from homeassistant.util import slugify
 
 from .const import (
+    CONF_SUPPLIES,
+    CONF_MEDICATIONS,
+    CONF_GROUPS,
+    CONF_DOSES,
     CONF_AMOUNTS,
     CONF_GROUP_MEDS,
     CONF_GROUP_NAME,
@@ -338,3 +342,67 @@ def set_as_needed(
     )
     index = doses.index(old) if old is not None else len(rest)
     return [*rest[:index], new, *rest[index:]], old, new
+
+
+def rename_medication(
+    options: dict[str, Any], old: str, new: str
+) -> tuple[dict[str, Any], list[tuple[dict[str, Any], dict[str, Any]]]]:
+    """The options with one medication renamed everywhere it is referred to:
+    its details, its supply, the groups it is in and the doses that list it.
+    Also returns (old dose, new dose) for each dose whose medications changed,
+    because a dose's entities are keyed by its time and medications.
+
+    Raises ValueError when the new name is not usable."""
+    new = new.strip()
+    if not new:
+        raise ValueError("med_name: required")
+    if split_medications(new) != [new]:
+        raise ValueError("med_name: cannot contain a comma, & or +")
+    same = lambda a, b: str(a).strip().lower() == str(b).strip().lower()  # noqa: E731
+    swap = lambda name: new if same(name, old) else name  # noqa: E731
+
+    def swap_amounts(amounts: dict[str, Any] | None) -> dict[str, Any]:
+        return {swap(k): v for k, v in (amounts or {}).items()}
+
+    out = dict(options)
+    out[CONF_MEDICATIONS] = [
+        {**m, CONF_MED_NAME: swap(m.get(CONF_MED_NAME, ""))}
+        for m in options.get(CONF_MEDICATIONS) or []
+    ]
+    out[CONF_SUPPLIES] = [
+        {**s, CONF_SUPPLY_MED: swap(s.get(CONF_SUPPLY_MED, ""))}
+        for s in options.get(CONF_SUPPLIES) or []
+    ]
+    groups = []
+    for group in options.get(CONF_GROUPS) or []:
+        renamed = {**group, CONF_GROUP_MEDS: [swap(m) for m in group[CONF_GROUP_MEDS]]}
+        if group.get(CONF_AMOUNTS):
+            renamed[CONF_AMOUNTS] = swap_amounts(group[CONF_AMOUNTS])
+        groups.append(renamed)
+    out[CONF_GROUPS] = groups
+    doses, changed = [], []
+    for dose in options.get(CONF_DOSES) or []:
+        parts = split_medications(str(dose.get(CONF_MEDS, "")))
+        if not any(same(p, old) for p in parts):
+            doses.append(dose)
+            continue
+        renamed = {**dose, CONF_MEDS: ", ".join(swap(p) for p in parts)}
+        if dose.get(CONF_AMOUNTS):
+            renamed[CONF_AMOUNTS] = swap_amounts(dose[CONF_AMOUNTS])
+        doses.append(renamed)
+        changed.append((dose, renamed))
+    out[CONF_DOSES] = doses
+    return out, changed
+
+
+def medication_names(options: dict[str, Any]) -> set[str]:
+    """Every name in use, lower-cased: medications with details, group
+    members, group names, and what doses list."""
+    names = {str(m.get(CONF_MED_NAME, "")) for m in options.get(CONF_MEDICATIONS) or []}
+    for group in options.get(CONF_GROUPS) or []:
+        names.add(str(group.get(CONF_GROUP_NAME, "")))
+        names |= {str(m) for m in group.get(CONF_GROUP_MEDS) or []}
+    for dose in options.get(CONF_DOSES) or []:
+        names |= set(split_medications(str(dose.get(CONF_MEDS, ""))))
+    names |= {str(s.get(CONF_SUPPLY_MED, "")) for s in options.get(CONF_SUPPLIES) or []}
+    return {n.strip().lower() for n in names if n.strip()}

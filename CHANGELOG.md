@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.0
+
+- A medication can be renamed: change its name in its details. Its supply, the groups it is in and the doses that list it follow, and they keep their entities, so the supply count and the day's marks are not lost (entity ids keep the old name).
+- Refill asks how many came, prefilled with the usual full supply, and shows the count it will lead to. `supply/refill` takes the amount; whether it adds to what is left or replaces the count is still the supply's own setting.
+
 ## 0.12.0
 
 - A supply belongs to a medication, and doses use it up. Any medication on the list can have its supply tracked, whether or not a dose uses it yet; only a name that is not on the list is refused. A tracked medication on no dose is no longer reported in Repairs.

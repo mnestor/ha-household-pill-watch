@@ -149,6 +149,7 @@ export class HouseholdPillWatchPanel extends LitElement {
   @state() busy = false;
   @state() acting = ""; // the entity or item a tap is being applied to
   @state() confirming = ""; // the inline question that is open, if any
+  @state() refillAmount = 0; // how many came, while a refill question is open
   @state() leaving: (() => void) | null = null; // where the user was going, held by unsaved changes
 
   private _loaded = false;
@@ -598,8 +599,11 @@ export class HouseholdPillWatchPanel extends LitElement {
         max_per_day: Number(max_per_day) || 0,
       },
     };
+    const was = this.editing?.key;
+    const rename = was && was !== medication.med_name ? { rename_from: was } : {};
     const ok = await this.run(
-      () => this.ws("medication/save", { entry_id: this.detail.entry_id, medication }), "Medication saved");
+      () => this.ws("medication/save", { entry_id: this.detail.entry_id, medication, ...rename }),
+      "Medication saved");
     if (ok) {
       this.editing = null;
       await this.reloadDetail();
@@ -1144,6 +1148,35 @@ export class HouseholdPillWatchPanel extends LitElement {
 
   // --- render: supplies -----------------------------------------------------------------
 
+  /** A refill asks how many came, because it is not always a full supply. */
+  private askRefill(supply: any, count: number, unit: string) {
+    const med = supply.supply_med;
+    const amount = Number(this.refillAmount) || 0;
+    const to = supply.supply_refill_add ? count + amount : amount;
+    const close = () => { this.confirming = ""; };
+    return html`<div class="confirm" role="group" aria-label="Refill ${med}"
+        @keydown=${(ev: KeyboardEvent) => { if (ev.key === "Escape") close(); }}>
+      <label class="field">How many did you get?
+        <input type="number" inputmode="decimal" min="0.25" step="0.25" .value=${String(this.refillAmount)}
+          @input=${(ev: any) => { this.refillAmount = Number(ev.target.value); }}></label>
+      <div class="meta">${supply.supply_refill_add ? "Added to what is left. " : ""}The count goes
+        from ${count} to ${to}${unit}.</div>
+      <div class="item-actions">
+        <button class="primary" data-action="confirm" ?disabled=${this.busy || amount <= 0}
+          @click=${async () => {
+            // Read what is in the box now, not what was there at the last render.
+            const got = Number(this.refillAmount) || 0;
+            const now = supply.supply_refill_add ? count + got : got;
+            close();
+            if (got <= 0) return;
+            await this.run(() => this.ws("supply/refill", { entry_id: this.detail.entry_id, med, amount: got }),
+              `${med} refilled: ${now}${unit} on hand`);
+          }}>Refill</button>
+        <button data-safe data-action="keep" @click=${close}>Cancel</button>
+      </div>
+    </div>`;
+  }
+
   private renderSupplies() {
     const d = this.detail;
     const e = d.entities || {};
@@ -1171,11 +1204,9 @@ export class HouseholdPillWatchPanel extends LitElement {
         ? d.supplies.map((s: any) => {
             const med = s.supply_med;
             const live = this.supplyLive(med);
-            const refill = e.refill_buttons?.[slugify(med)];
             const count = live ? Number(live.state) : Number(s.supply_units);
             const low = count <= Number(s.supply_threshold);
             const unit = s.supply_unit ? ` ${s.supply_unit}` : "";
-            const to = s.supply_refill_add ? count + Number(s.supply_refill_to) : Number(s.supply_refill_to);
             const open = this.editing?.kind === "supply" && this.editing.key === med;
             const asking = this.confirming === `refill:${med}`;
             const dates = [
@@ -1192,12 +1223,13 @@ export class HouseholdPillWatchPanel extends LitElement {
                 ${low ? html`<span class="chip missed">Low</span>` : nothing}
               </div>
               ${open ? nothing : asking
-                ? this.ask(`Refill ${med}? The count goes from ${count} to ${to}${unit}.`, `Refill to ${to}`, "Cancel",
-                    () => this.act("button", "press", refill, `${med} refilled to ${to}${unit}`))
+                ? this.askRefill(s, count, unit)
                 : html`<div class="item-actions">
-                    ${refill ? html`<button class=${low ? "primary grow" : "grow"} data-action="refill"
-                      ?disabled=${this.acting === refill} aria-label="Refill: ${med}"
-                      @click=${() => { this.confirming = `refill:${med}`; }}>Refill</button>` : nothing}
+                    <button class=${low ? "primary grow" : "grow"} data-action="refill" aria-label="Refill: ${med}"
+                      @click=${() => {
+                        this.refillAmount = Number(s.supply_refill_to) || 0;
+                        this.confirming = `refill:${med}`;
+                      }}>Refill</button>
                     <button data-action="edit" aria-label="Edit supply: ${med}"
                       @click=${() => this.leave(() => this.editSupply(med))}>Edit</button>
                   </div>`}
@@ -1234,7 +1266,7 @@ export class HouseholdPillWatchPanel extends LitElement {
     const doctors = [...new Set((d.medications || []).map((m: any) => String(m.prescriber || "").trim())
       .filter(Boolean))];
     const schema = [
-      ...(adding ? [{ name: "med_name", required: true, selector: { text: {} } }] : []),
+      { name: "med_name", required: true, selector: { text: {} } },
       ...fields.map((name) => ({ name, selector: { text: {} } })),
       { name: "prescriber", selector: doctors.length
         ? { select: { mode: "dropdown", custom_value: true, options: doctors } } : { text: {} } },
@@ -1245,8 +1277,9 @@ export class HouseholdPillWatchPanel extends LitElement {
         { name: "max_per_day", selector: NUM(0, 24) },
       ] : []),
     ];
-    const form = () => this.haForm(schema, this.form, (v) =>
-      (this.form = adding ? v : { ...v, med_name: this.editing?.key }));
+    const form = () => this.haForm(schema, this.form, (v) => (this.form = v));
+    const renaming = this.editing?.kind === "medication" && this.editing.key !== null
+      && String(this.form.med_name || "").trim() !== this.editing.key;
     return html`${this.renderGroups()}<div class="card" data-card="medications">
       <h3>Medications</h3>
       ${meds.map(({ name, scheduled }) => {
@@ -1266,6 +1299,8 @@ export class HouseholdPillWatchPanel extends LitElement {
         </div>
         ${open
           ? html`<div class="editor"><h3 tabindex="-1">Details</h3>${form()}
+              ${renaming ? html`<div class="meta">Renaming ${name}. Its supply, groups and doses follow the new
+                name.</div>` : nothing}
               ${this.formFooter("Save medication", () => this.saveMedication(), this.cancelEdit)}
               ${this.medicationRemoval(name, scheduled)}
             </div>`
@@ -1647,6 +1682,11 @@ export class HouseholdPillWatchPanel extends LitElement {
     button:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid var(--primary-color);
       outline-offset: 2px; }
     a { color: inherit; }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field input { min-height: 44px; padding: 0 12px; border-radius: 8px; font: inherit; font-size: 16px;
+      max-width: 160px; border: 1px solid color-mix(in srgb, var(--primary-text-color) 50%, transparent);
+      background: var(--card-background-color); color: var(--primary-text-color); }
+    .field input:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
     select { min-height: 44px; padding: 0 8px; border-radius: 8px; font: inherit; font-size: 16px;
       border: 1px solid color-mix(in srgb, var(--primary-text-color) 50%, transparent);
       background: var(--card-background-color); color: var(--primary-text-color); }

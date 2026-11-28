@@ -121,3 +121,60 @@ def prune_feature_entities(
             for dose in old.get(CONF_DOSES) or []
         ]
     _remove(hass, targets)
+
+
+_DOSE_PREFIXES = (
+    "",
+    "pause_",
+    "skiptoday_",
+    "logdose_",
+    "lasttaken_",
+    "dosestoday_",
+    "daysmonth_",
+    "doseguard_",
+    "amount_",
+)
+
+
+def _rekey(hass: HomeAssistant, entry: ConfigEntry, swap) -> None:
+    """Give this entry's entities new unique ids (swap: old rest -> new rest or
+    None), so the same entities, with their state and history, carry on."""
+    registry = er.async_get(hass)
+    prefix = f"{entry.entry_id}_"
+    for e in list(er.async_entries_for_config_entry(registry, entry.entry_id)):
+        rest = str(e.unique_id).removeprefix(prefix)
+        new_rest = swap(rest)
+        if not new_rest or new_rest == rest:
+            continue
+        taken = registry.async_get_entity_id(e.domain, DOMAIN, prefix + new_rest)
+        if taken is None:
+            registry.async_update_entity(e.entity_id, new_unique_id=prefix + new_rest)
+
+
+def rekey_dose_entities(
+    hass: HomeAssistant, entry: ConfigEntry, old: dict[str, Any], new: dict[str, Any]
+) -> None:
+    """A dose whose medications were renamed keeps its entities."""
+    old_slug, new_slug = _slug(old), _slug(new)
+
+    def swap(rest: str) -> str | None:
+        for prefix in _DOSE_PREFIXES:
+            base = prefix + old_slug
+            if rest == base:
+                return prefix + new_slug
+            tail = rest.removeprefix(base + "_r")
+            if rest.startswith(base + "_r") and tail.isdigit():
+                return f"{prefix}{new_slug}_r{tail}"
+        return None
+
+    _rekey(hass, entry, swap)
+
+
+def rekey_supply_entities(
+    hass: HomeAssistant, entry: ConfigEntry, old_med: str, new_med: str
+) -> None:
+    """A renamed medication keeps its supply counter (and its count)."""
+    old_slug, new_slug = slugify(old_med.strip()), slugify(new_med.strip())
+    names = {f"supply_{old_slug}": f"supply_{new_slug}"}
+    names[f"refill_{old_slug}"] = f"refill_{new_slug}"
+    _rekey(hass, entry, names.get)

@@ -374,12 +374,13 @@ class MedicationSupplyNumber(NumberEntity, RestoreEntity):
             event.data.get("patient") == self._patient
             and event.data.get("medication") == self._med
         ):
+            # How many came this time, when the caller says; else a full supply.
+            stated = event.data.get("amount")
+            amount = float(stated) if stated is not None else float(self._refill_to)
             if self._refill_add:
-                self._value = min(
-                    self._attr_native_max_value, self._value + self._refill_to
-                )
+                self._value = min(self._attr_native_max_value, self._value + amount)
             else:
-                self._value = float(self._refill_to)
+                self._value = amount
                 # A set-to count already includes earlier doses. Remember them
                 # without a refund so reconciliation cannot deduct them again.
                 self._reset_consumption_baseline()

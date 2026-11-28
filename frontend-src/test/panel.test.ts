@@ -439,17 +439,55 @@ describe("Pill Watch panel: schedule, supplies, medications", () => {
     expect(text(el)).to.contain("Refilled 2026-11-20 · runs out about 2027-01-09");
   });
 
-  it("asks before a refill, in the row, with the numbers", async () => {
-    const { el, services } = await one();
+  it("asks how many came in the refill, shows the new count, and sends that amount", async () => {
+    let sent: any;
+    const { el, services } = await one({ [`${API}/supply/refill`]: (m: any) => { sent = m; return {}; } });
     await goto(el, "supplies");
     expect(text(el)).to.contain("42 on hand · warn at 10");
     await click(el, "[data-action='refill']");
-    expect(text(el)).to.contain("Refill Vitamin D? The count goes from 42 to 60.");
+    const input = q(el, "input[type='number']");
+    expect(input.labels[0].textContent).to.contain("How many did you get?");
+    expect(input.value).to.equal("60"); // the usual full supply
+    expect(text(el)).to.contain("The count goes from 42 to 60.");
+    input.value = "45";
+    input.dispatchEvent(new Event("input"));
+    await el.updateComplete;
+    expect(text(el)).to.contain("The count goes from 42 to 45.");
     await click(el, "[data-action='keep']");
-    expect(services.length).to.equal(0);
+    expect(sent).to.equal(undefined);
     await click(el, "[data-action='refill']");
+    q(el, "input[type='number']").value = "45";
+    q(el, "input[type='number']").dispatchEvent(new Event("input"));
     await click(el, "[data-action='confirm']");
-    expect(services.at(-1)).to.deep.equal(["button", "press", { entity_id: "button.sonia_refill_vitamin_d" }]);
+    expect(sent).to.deep.include({ entry_id: "e-sonia", med: "Vitamin D", amount: 45 });
+    expect(services.length).to.equal(0);
+  });
+
+  it("adds the amount to what is left when the supply is set to add", async () => {
+    const detail = { ...DETAIL, supplies: [{ ...DETAIL.supplies[0], supply_refill_add: true }] };
+    const { el } = await one({}, sonaStates(), undefined, detail);
+    await goto(el, "supplies");
+    await click(el, "[data-action='refill']");
+    expect(text(el)).to.contain("The count goes from 42 to 102.");
+  });
+
+  it("renames a medication when its name is changed", async () => {
+    let saved: any;
+    const { el } = await one({ [`${API}/medication/save`]: (m: any) => { saved = m; return {}; } });
+    await goto(el, "medications");
+    el.editMedication("Vitamin D");
+    await el.updateComplete;
+    const form = q(el, ".editor ha-form");
+    expect(form.schema[0].name).to.equal("med_name");
+    el.form = { ...el.form, med_name: " Vitamin D3 " };
+    await el.updateComplete;
+    expect(text(el)).to.contain("Its supply, groups and doses follow the new name.");
+    await el.saveMedication();
+    expect(saved.rename_from).to.equal("Vitamin D");
+    expect(saved.medication.med_name).to.equal("Vitamin D3");
+    el.editMedication("Vitamin D");
+    await el.saveMedication();
+    expect(saved).not.to.have.property("rename_from");
   });
 
   it("edits a supply from the live count and corrects the counter when it is changed", async () => {

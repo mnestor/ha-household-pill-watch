@@ -828,3 +828,141 @@ async def test_take_as_needed_is_set_on_the_medication(
     assert me.options["doses"] == []
     assert detail["entities"]["as_needed"] == {}
     assert er.async_get(hass).async_get(log) is None
+
+
+async def test_a_refill_takes_the_amount_actually_received(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    users, entries = await _household(hass)
+    me = entries["Sonia"]
+    sonia = await _client(hass, hass_ws_client, users["sonia"])
+
+    async def call(command, **data):
+        msg = await sonia.call(command, entry_id=me.entry_id, **data)
+        await hass.async_block_till_done()
+        return msg
+
+    def supply(**extra):
+        return {
+            "supply_med": "Losartan",
+            "supply_units": 6,
+            "supply_per_dose": 1,
+            "supply_threshold": 7,
+            "supply_refill_to": 30,
+            **extra,
+        }
+
+    assert (await call("medication/save", medication={"med_name": "Losartan"}))[
+        "success"
+    ]
+    assert (await call("supply/save", supply=supply()))["success"]
+    number = "number.sonia_losartan_supply"
+    # The pharmacy gave 45 this time, not the usual 30.
+    msg = await call("supply/refill", med="Losartan", amount=45)
+    assert msg["success"], msg
+    state = hass.states.get(number)
+    assert float(state.state) == 45
+    assert state.attributes["last_refill"] == dt_util.now().date().isoformat()
+    # A supply set to "a refill adds to what is left" adds the amount received.
+    assert (await call("supply/save", supply=supply(supply_refill_add=True)))["success"]
+    assert float(hass.states.get(number).state) == 45
+    assert (await call("supply/refill", med="Losartan", amount=10))["success"]
+    assert float(hass.states.get(number).state) == 55
+    # Without an amount it is the usual full supply.
+    assert (await call("supply/refill", med="Losartan"))["success"]
+    assert float(hass.states.get(number).state) == 85
+    for bad in (0, -5):
+        msg = await call("supply/refill", med="Losartan", amount=bad)
+        assert msg["error"]["code"] == "invalid_format"
+    msg = await call("supply/refill", med="Nothing", amount=5)
+    assert msg["error"]["code"] == "not_found"
+
+
+async def test_renaming_a_medication_carries_everything_that_refers_to_it(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    users, entries = await _household(hass)
+    me = entries["Sonia"]
+    sonia = await _client(hass, hass_ws_client, users["sonia"])
+
+    async def call(command, **data):
+        msg = await sonia.call(command, entry_id=me.entry_id, **data)
+        await hass.async_block_till_done()
+        return msg
+
+    for name in ("Asprin", "Losartan"):
+        assert (
+            await call(
+                "medication/save", medication={"med_name": name, "strength": "81mg"}
+            )
+        )["success"]
+    assert (
+        await call(
+            "supply/save",
+            supply={
+                "supply_med": "Asprin",
+                "supply_units": 30,
+                "supply_per_dose": 1,
+                "supply_threshold": 7,
+                "supply_refill_to": 30,
+            },
+        )
+    )["success"]
+    assert (
+        await call(
+            "group/save",
+            group={"name": "Morning", "meds": ["Asprin"], "amounts": {"Asprin": 2}},
+        )
+    )["success"]
+    assert (
+        await call(
+            "dose/save",
+            dose={
+                "time": "08:00",
+                "meds": "Asprin, Losartan",
+                "amounts": {"Asprin": 1, "Losartan": 1},
+            },
+        )
+    )["success"]
+    number = "number.sonia_asprin_supply"
+    switch = "switch.sonia_8_00_am_asprin_losartan"
+    await hass.services.async_call(
+        "number", "set_value", {"entity_id": number, "value": 17}, blocking=True
+    )
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": switch}, blocking=True
+    )
+    await hass.async_block_till_done()
+    assert float(hass.states.get(number).state) == 16
+
+    msg = await call(
+        "medication/save",
+        rename_from="Asprin",
+        medication={"med_name": "Aspirin", "strength": "81mg"},
+    )
+    assert msg["success"], msg
+    o = me.options
+    assert [m["med_name"] for m in o["medications"]] == ["Aspirin", "Losartan"]
+    assert o["supplies"][0]["supply_med"] == "Aspirin"
+    assert o["groups"] == [
+        {"name": "Morning", "meds": ["Aspirin"], "amounts": {"Aspirin": 2.0}}
+    ]
+    assert o["doses"][0]["meds"] == "Aspirin, Losartan"
+    assert o["doses"][0]["amounts"] == {"Aspirin": 1.0, "Losartan": 1.0}
+    # The same entities carry on: the count and today's mark are not lost.
+    reg = er.async_get(hass)
+    assert float(hass.states.get(number).state) == 16
+    assert reg.async_get(number).unique_id == f"{me.entry_id}_supply_aspirin"
+    assert hass.states.get(switch).state == "on"
+    assert reg.async_get(switch).unique_id == f"{me.entry_id}_08_00_aspirin_losartan"
+    assert hass.states.get(switch).attributes["medications"] == "Aspirin, Losartan"
+
+    taken = await call(
+        "medication/save", rename_from="Aspirin", medication={"med_name": "losartan"}
+    )
+    assert taken["error"]["code"] == "duplicate"
+    bad = await call(
+        "medication/save", rename_from="Aspirin", medication={"med_name": "A, B"}
+    )
+    assert bad["error"]["code"] == "invalid_format"
+    assert o is me.options or me.options["medications"][0]["med_name"] == "Aspirin"

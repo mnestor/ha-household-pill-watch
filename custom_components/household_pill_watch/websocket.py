@@ -50,6 +50,7 @@ from .const import (
     DEFAULT_RESET_TIME,
     DEFAULT_TIME_FORMAT,
     DOMAIN,
+    EVENT_SUPPLY_REFILL,
     SCHEDULE_RELATIVE,
     expand_medications,
     split_medications,
@@ -61,7 +62,9 @@ from .edit_logic import (
     dose_key_exists,
     group_record,
     keep_unsent,
+    medication_names,
     medication_record,
+    rename_medication,
     set_as_needed,
     supply_record,
     without_medication,
@@ -71,6 +74,8 @@ from .entity_cleanup import (
     prune_feature_entities,
     prune_stale_dose_entities,
     prune_supply_entities,
+    rekey_dose_entities,
+    rekey_supply_entities,
 )
 from .settings import apply_settings, apply_setup, current_settings, current_setup
 
@@ -100,6 +105,7 @@ def async_register(hass: HomeAssistant) -> None:
         ws_dose_remove,
         ws_supply_save,
         ws_supply_remove,
+        ws_supply_refill,
         ws_medication_save,
         ws_medication_remove,
         ws_alerts_save,
@@ -398,6 +404,39 @@ def ws_supply_save(hass, connection, msg) -> None:
 
 @websocket_api.websocket_command(
     {
+        vol.Required("type"): f"{DOMAIN}/supply/refill",
+        **_ENTRY,
+        vol.Required("med"): str,
+        vol.Optional("amount"): vol.Any(int, float),
+    }
+)
+@callback
+def ws_supply_refill(hass, connection, msg) -> None:
+    """Refill a supply with the amount that actually came (or, with none
+    given, a full supply). Whether that adds to what is left or replaces the
+    count is the supply's own setting."""
+    if (entry := _entry_for(hass, connection, msg)) is None:
+        return
+    med = msg["med"].strip()
+    if not any(
+        s.get(CONF_SUPPLY_MED) == med for s in entry.options.get(CONF_SUPPLIES) or []
+    ):
+        connection.send_error(
+            msg["id"], websocket_api.ERR_NOT_FOUND, "No supply is tracked for that"
+        )
+        return
+    data = {"patient": entry.data.get(CONF_PATIENT), "medication": med}
+    if "amount" in msg:
+        if not 0 < msg["amount"] <= 10000:
+            _invalid(connection, msg, "amount: must be more than 0")
+            return
+        data["amount"] = float(msg["amount"])
+    hass.bus.async_fire(EVENT_SUPPLY_REFILL, data)
+    connection.send_result(msg["id"], {})
+
+
+@websocket_api.websocket_command(
+    {
         vol.Required("type"): f"{DOMAIN}/supply/remove",
         **_ENTRY,
         vol.Required("med"): str,
@@ -424,6 +463,8 @@ def ws_supply_remove(hass, connection, msg) -> None:
         vol.Required("type"): f"{DOMAIN}/medication/save",
         **_ENTRY,
         vol.Required("medication"): dict,
+        # The name it had, when the save also renames it.
+        vol.Optional("rename_from"): str,
     }
 )
 @callback
@@ -434,20 +475,39 @@ def ws_medication_save(hass, connection, msg) -> None:
     if not name:
         _invalid(connection, msg, "med_name: required")
         return
+    base = dict(entry.options)
+    old_name = str(msg.get("rename_from") or "").strip()
+    if old_name and old_name != name:
+        # A rename carries the supply, groups and doses along, and keeps their
+        # entities: the count and today's marks are not lost.
+        taken = medication_names(base) - {old_name.lower()}
+        if name.lower() in taken:
+            connection.send_error(
+                msg["id"], ERR_DUPLICATE, f"{name} is already on the list"
+            )
+            return
+        try:
+            base, doses_changed = rename_medication(base, old_name, name)
+        except ValueError as err:
+            _invalid(connection, msg, str(err))
+            return
+        for old_dose, new_dose in doses_changed:
+            rekey_dose_entities(hass, entry, old_dose, new_dose)
+        rekey_supply_entities(hass, entry, old_name, name)
     record = medication_record(name, msg["medication"])
-    saved = list(entry.options.get(CONF_MEDICATIONS) or [])
+    saved = list(base.get(CONF_MEDICATIONS) or [])
     index = next(
         (i for i, m in enumerate(saved) if m.get(CONF_MED_NAME) == name), len(saved)
     )
     meds = [m for m in saved if m.get(CONF_MED_NAME) != name]
     meds.insert(index, record)  # an edit keeps its place in the list
-    options = {**entry.options, CONF_MEDICATIONS: meds}
+    options = {**base, CONF_MEDICATIONS: meds}
     # "Take as needed" is set on the medication. Left out, it stays as it is.
     setting = msg["medication"].get("as_needed")
     if isinstance(setting, dict):
         try:
             doses, old, new = set_as_needed(
-                list(entry.options.get(CONF_DOSES) or []),
+                list(base.get(CONF_DOSES) or []),
                 name,
                 setting,
                 dt_util.now().date(),
