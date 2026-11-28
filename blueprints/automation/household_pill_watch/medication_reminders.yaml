@@ -1,16 +1,16 @@
 blueprint:
-  name: Medication Reminder - dose reminders and missed-dose escalation
+  name: Household Pill Watch - dose reminders and missed-dose escalation
   description: >
     Reminds about due medication doses, nags within each dose's window, and
     escalates a missed dose once. Auto-discovers every dose switch created by the
-    Medication Reminder integration, so adding a patient or dose needs no changes
+    Household Pill Watch integration, so adding a patient or dose needs no changes
     here. Import the "notification actions" blueprint alongside this one for the
     Mark given / Skip / Remind me later buttons to work. When several doses are
     due for the same patient at the same time, the reminders are grouped into one
     notification (toggle below) that taps through to your dashboard.
   domain: automation
-  author: magikh0e
-  source_url: https://github.com/magikh0e/ha-medication-reminder/blob/main/blueprints/automation/medication_reminder/medication_reminders.yaml
+  author: mnestor (based on work by magikh0e)
+  source_url: https://github.com/mnestor/household-pill-watch/blob/main/blueprints/automation/household_pill_watch/household_pill_watchs.yaml
   input:
     fallback_notify:
       name: Fallback notify target

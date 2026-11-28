@@ -1,5 +1,5 @@
 blueprint:
-  name: Medication Reminder - notification actions (mark given / skip / snooze)
+  name: Household Pill Watch - notification actions (mark given / skip / snooze)
   description: >
     Handles the "Mark given", "Skip today", and "Remind me later" buttons on the
     reminder and missed-dose notifications (marks the dose given, skips it for the
@@ -8,8 +8,8 @@ blueprint:
     NFC tag, or the mark_given / skip_today / snooze service. Import this alongside
     the dose-reminders blueprint.
   domain: automation
-  author: magikh0e
-  source_url: https://github.com/magikh0e/ha-medication-reminder/blob/main/blueprints/automation/medication_reminder/mark_given.yaml
+  author: mnestor (based on work by magikh0e)
+  source_url: https://github.com/mnestor/household-pill-watch/blob/main/blueprints/automation/household_pill_watch/mark_given.yaml
   input:
     fallback_notify:
       name: Fallback notify target
@@ -40,15 +40,15 @@ trigger:
   # Any other way a dose is marked given (dashboard, NFC tag, mark_given
   # service, another device) fires this event, so the notification clears too.
   - platform: event
-    event_type: medication_reminder_dose_given
+    event_type: household_pill_watch_dose_given
     id: given
   # Likewise for a dose skipped for the day by any means (service, dashboard).
   - platform: event
-    event_type: medication_reminder_dose_skipped
+    event_type: household_pill_watch_dose_skipped
     id: skipped
   # And for a dose snoozed by any means, so the current reminder clears.
   - platform: event
-    event_type: medication_reminder_dose_snoozed
+    event_type: household_pill_watch_dose_snoozed
     id: snoozed
 condition:
   - >-
@@ -90,12 +90,12 @@ action:
           entity_id: "{{ ent }}"
   - if: "{{ is_skip_button }}"
     then:
-      - action: medication_reminder.skip_today
+      - action: household_pill_watch.skip_today
         target:
           entity_id: "{{ ent }}"
   - if: "{{ is_snooze_button }}"
     then:
-      - action: medication_reminder.snooze
+      - action: household_pill_watch.snooze
         target:
           entity_id: "{{ ent }}"
         data:

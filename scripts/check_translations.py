@@ -14,7 +14,7 @@ import os
 import pathlib
 import sys
 
-TRANSLATIONS = pathlib.Path("custom_components/medication_reminder/translations")
+TRANSLATIONS = pathlib.Path("custom_components/household_pill_watch/translations")
 
 
 def flatten(obj, prefix=""):

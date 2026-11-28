@@ -1,4 +1,4 @@
-"""Config and options flow for the Medication Reminder integration."""
+"""Config and options flow for the Household Pill Watch integration."""
 
 from __future__ import annotations
 

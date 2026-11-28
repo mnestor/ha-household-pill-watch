@@ -2,7 +2,7 @@
 # ⚠️ Do NOT use "Add Card → Manual" (that is for the lovelace-card*.yaml single-card files).
 #
 # ============================================================
-# Medication Reminder: responsive dashboard (Sections view)
+# Household Pill Watch: responsive dashboard (Sections view)
 #
 # Adapts to screen width automatically: one clean column on phones,
 # multiple columns on tablets and desktops. This is the recommended

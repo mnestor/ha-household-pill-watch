@@ -1,4 +1,4 @@
-"""Binary sensors for the Medication Reminder integration.
+"""Binary sensors for the Household Pill Watch integration.
 
 - <patient> all doses given : on when every dose scheduled today is given.
 - <patient> needs attention  : problem sensor, on (red) when a dose is overdue.
@@ -177,7 +177,7 @@ class AllDosesGivenBinarySensor(_DoseLookupMixin, BinarySensorEntity):
         self._attr_device_info = {
             "identifiers": {(DOMAIN, entry.entry_id)},
             "name": patient,
-            "manufacturer": "Medication Reminder",
+            "manufacturer": "Household Pill Watch",
         }
 
     @property
@@ -237,7 +237,7 @@ class NeedsAttentionBinarySensor(_DoseLookupMixin, BinarySensorEntity):
         self._attr_device_info = {
             "identifiers": {(DOMAIN, entry.entry_id)},
             "name": patient,
-            "manufacturer": "Medication Reminder",
+            "manufacturer": "Household Pill Watch",
         }
 
     def _overdue(self) -> list:
@@ -341,7 +341,7 @@ class SuppliesLowBinarySensor(BinarySensorEntity):
         self._attr_device_info = {
             "identifiers": {(DOMAIN, entry.entry_id)},
             "name": patient,
-            "manufacturer": "Medication Reminder",
+            "manufacturer": "Household Pill Watch",
         }
 
     def _supplies(self) -> list:
@@ -453,7 +453,7 @@ class DoseGuardBinarySensor(RestoreEntity, BinarySensorEntity):
         self._attr_device_info = {
             "identifiers": {(DOMAIN, entry.entry_id)},
             "name": patient,
-            "manufacturer": "Medication Reminder",
+            "manufacturer": "Household Pill Watch",
         }
 
     def _period_key(self) -> str:

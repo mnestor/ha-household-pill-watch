@@ -54,7 +54,7 @@ class MedicationCalendar(CalendarEntity):
         self._attr_device_info = {
             "identifiers": {(DOMAIN, entry.entry_id)},
             "name": patient,
-            "manufacturer": "Medication Reminder",
+            "manufacturer": "Household Pill Watch",
         }
 
     def _build_events(self, start: datetime, end: datetime) -> list[CalendarEvent]:

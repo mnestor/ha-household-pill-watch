@@ -133,7 +133,7 @@ def load_entities(*platforms):
         str(
             Path(__file__).resolve().parents[1]
             / "custom_components"
-            / "medication_reminder"
+            / "household_pill_watch"
         )
     ]
     with patch.dict(sys.modules, modules):

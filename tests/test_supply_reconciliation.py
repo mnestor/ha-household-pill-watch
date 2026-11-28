@@ -71,13 +71,13 @@ class SupplyHarness:
     def undo(self, entity="switch.test_dose"):
         self.states[entity] = self.state("off", entity)
         self.supply._on_dose_undone(
-            Event("medication_reminder_dose_undone", {"entity_id": entity})
+            Event("household_pill_watch_dose_undone", {"entity_id": entity})
         )
 
     def refill(self):
         self.supply._on_refill(
             Event(
-                "medication_reminder_supply_refill",
+                "household_pill_watch_supply_refill",
                 {
                     "patient": "Test patient",
                     "medication": "Test med",

@@ -48,7 +48,7 @@ class _PatientClockSensor(SensorEntity):
         self._attr_device_info = {
             "identifiers": {(DOMAIN, entry.entry_id)},
             "name": patient,
-            "manufacturer": "Medication Reminder",
+            "manufacturer": "Household Pill Watch",
         }
 
     async def async_added_to_hass(self) -> None:

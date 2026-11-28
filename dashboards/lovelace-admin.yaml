@@ -2,7 +2,7 @@
 # >>> Do NOT use "Add Card, Manual".
 #
 # ============================================================
-# Medication Reminder: admin / oversight dashboard (Sections view)
+# Household Pill Watch: admin / oversight dashboard (Sections view)
 #
 # The manage-and-audit companion to lovelace-caregiver.yaml. It shows a
 # full setup audit, editable supply counts, attention/guard sensors,
@@ -69,7 +69,7 @@ views:
     - type: markdown
       content: |-
         ## 📦 Supplies
-        Adjust counts directly here. Thresholds and refill amounts live in **Settings, Devices & Services, Medication Reminder, Configure**.
+        Adjust counts directly here. Thresholds and refill amounts live in **Settings, Devices & Services, Household Pill Watch, Configure**.
     - type: custom:auto-entities
       card:
         type: entities
@@ -100,7 +100,7 @@ views:
     - type: markdown
       content: |-
         ## 🔧 Tools
-        - **Configure** doses/supplies/reminders: Settings, Devices & Services, Medication Reminder, Configure.
+        - **Configure** doses/supplies/reminders: Settings, Devices & Services, Household Pill Watch, Configure.
         - **Diagnostics**: the integration's menu, Download diagnostics.
         - Fire a test reminder with the button below (needs the simulate_med_reminder script).
     - type: button

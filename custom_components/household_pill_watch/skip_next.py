@@ -41,7 +41,7 @@ class SkipNextSwitch(SwitchEntity, RestoreEntity):
         self._attr_device_info = {
             "identifiers": {(DOMAIN, entry.entry_id)},
             "name": patient,
-            "manufacturer": "Medication Reminder",
+            "manufacturer": "Household Pill Watch",
         }
 
     # --- helpers ----------------------------------------------------------------

@@ -17,7 +17,7 @@ import pytest
 _MODULE = (
     Path(__file__).resolve().parent.parent
     / "custom_components"
-    / "medication_reminder"
+    / "household_pill_watch"
     / "patient_clock.py"
 )
 _spec = importlib.util.spec_from_file_location("patient_clock", _MODULE)

@@ -1,5 +1,5 @@
 # ---------------------------------------------------------------------------
-# Simulate a Medication Reminder notification (example / testing helper).
+# Simulate a Household Pill Watch notification (example / testing helper).
 #
 # Sends the EXACT notifications the companion automations send, so you can
 # preview them or grab a screenshot without waiting for a real dose time.

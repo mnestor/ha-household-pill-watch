@@ -1,5 +1,5 @@
 {
-  "name": "Medication Reminder (HA dev)",
+  "name": "Household Pill Watch (HA dev)",
   "image": "mcr.microsoft.com/devcontainers/python:1-3.13-bookworm",
   "postCreateCommand": "bash scripts/setup",
   "forwardPorts": [8123],

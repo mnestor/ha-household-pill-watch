@@ -65,7 +65,7 @@ def test_local_time_ids_and_device(modules):
     sensor, _ = make(modules, modules.cs.PatientLocalTimeSensor)
     assert sensor._attr_unique_id == "e1_local_time"
     assert sensor._attr_name == "Local time"
-    assert ("medication_reminder", "e1") in sensor._attr_device_info["identifiers"]
+    assert ("household_pill_watch", "e1") in sensor._attr_device_info["identifiers"]
 
 
 def test_time_zone_sensor(modules):

@@ -1,4 +1,4 @@
-# Companion automations for the Medication Reminder integration.
+# Companion automations for the Household Pill Watch integration.
 #
 # The integration creates a switch per dose (on = given today), handles the
 # daily reset, and stores each patient's settings (notify target, nag window,
@@ -157,13 +157,13 @@
       event_type: mobile_app_notification_action
       id: notif
     - platform: event
-      event_type: medication_reminder_dose_given
+      event_type: household_pill_watch_dose_given
       id: given
     - platform: event
-      event_type: medication_reminder_dose_skipped
+      event_type: household_pill_watch_dose_skipped
       id: skipped
     - platform: event
-      event_type: medication_reminder_dose_snoozed
+      event_type: household_pill_watch_dose_snoozed
       id: snoozed
   condition:
     - >-
@@ -205,12 +205,12 @@
             entity_id: "{{ ent }}"
     - if: "{{ is_skip_button }}"
       then:
-        - action: medication_reminder.skip_today
+        - action: household_pill_watch.skip_today
           target:
             entity_id: "{{ ent }}"
     - if: "{{ is_snooze_button }}"
       then:
-        - action: medication_reminder.snooze
+        - action: household_pill_watch.snooze
           target:
             entity_id: "{{ ent }}"
           data:
@@ -271,7 +271,7 @@
                 {{ {"tag": "med_supply_" ~ oid} | combine(nav) }}
   mode: single
 
-# Early-dose warning. Listens for the integration's `medication_reminder_dose_given`
+# Early-dose warning. Listens for the integration's `household_pill_watch_dose_given`
 # event (fired when a dose is marked given) and warns if it was given well before
 # its scheduled time. A soft over-dose guard: it does NOT block. The warning has
 # two action buttons (Companion app): "undo" un-marks the dose if it was a
@@ -281,7 +281,7 @@
   alias: "Medication - Early dose warning"
   trigger:
     - platform: event
-      event_type: medication_reminder_dose_given
+      event_type: household_pill_watch_dose_given
       id: early_check
     - platform: event
       event_type: mobile_app_notification_action
@@ -350,7 +350,7 @@
                   tag: "med_early_{{ oid }}"
   mode: parallel
 
-# Un-mark alert. Listens for the integration's `medication_reminder_dose_undone`
+# Un-mark alert. Listens for the integration's `household_pill_watch_dose_undone`
 # event, fired when a dose that was marked given is flipped back to not given
 # (e.g. an accidental tap by another caretaker), and notifies the patient's
 # notify target, so an un-mark is visible instead of silent. The daily reset
@@ -360,7 +360,7 @@
   alias: "Medication - Un-mark alert"
   trigger:
     - platform: event
-      event_type: medication_reminder_dose_undone
+      event_type: household_pill_watch_dose_undone
   variables:
     default_notify: caretakers
     # Lovelace path to open when the notification is tapped; "" = app default.

@@ -1,7 +1,7 @@
 # Spec: dashboard skip control for partial dose marking
 
 Follow-up to #30 / v0.35.0. That release added the `skipped` parameter to the
-`medication_reminder.mark_given` service, so a grouped dose can be marked given
+`household_pill_watch.mark_given` service, so a grouped dose can be marked given
 while one or more of its meds are left out (their supply does not decrement).
 Today that is service-only. This spec covers making it tappable from the bundled
 dashboards, for a caregiver who is standing at the pill box and notices one med
@@ -146,7 +146,7 @@ over A and adds a dependency the caregiver view avoids.
   toggles (B) must reset off at the dose's daily reset and whenever the parent
   dose is un-marked, so a skip never leaks into the next day or a re-mark.
 - **Supply:** no new supply logic. Marking with `skipped` already leaves the
-  skipped med's supply untouched and still fires `medication_reminder_dose_given`
+  skipped med's supply untouched and still fires `household_pill_watch_dose_given`
   with `skipped`, so history/logbook already reflect it.
 - **Naming:** keep labels explicit so a caregiver is not surprised that a single
   tap marks the whole dose given. Option A's "Mark given, skip <med>" says exactly

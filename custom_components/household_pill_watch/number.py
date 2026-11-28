@@ -189,7 +189,7 @@ class MedicationSupplyNumber(NumberEntity, RestoreEntity):
         self._attr_device_info = {
             "identifiers": {(DOMAIN, entry.entry_id)},
             "name": patient,
-            "manufacturer": "Medication Reminder",
+            "manufacturer": "Household Pill Watch",
         }
 
     @property
@@ -572,7 +572,7 @@ class MedicationDoseAmountNumber(RestoreEntity, NumberEntity):
         self._attr_device_info = {
             "identifiers": {(DOMAIN, entry.entry_id)},
             "name": patient,
-            "manufacturer": "Medication Reminder",
+            "manufacturer": "Household Pill Watch",
         }
 
     @property
@@ -625,7 +625,7 @@ class MedicationPlanOffsetNumber(RestoreEntity, NumberEntity):
         self._attr_device_info = {
             "identifiers": {(DOMAIN, entry.entry_id)},
             "name": patient,
-            "manufacturer": "Medication Reminder",
+            "manufacturer": "Household Pill Watch",
         }
 
     @property

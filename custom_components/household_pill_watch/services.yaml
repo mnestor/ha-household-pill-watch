@@ -7,7 +7,7 @@ mark_given:
     service, for example logging at 9:00 that it was taken at 8:00.
   target:
     entity:
-      integration: medication_reminder
+      integration: household_pill_watch
       domain: switch
   fields:
     given_at:
@@ -54,7 +54,7 @@ skip_today:
     marking the dose given cancels the skip.
   target:
     entity:
-      integration: medication_reminder
+      integration: household_pill_watch
       domain: switch
 
 snooze:
@@ -67,7 +67,7 @@ snooze:
     or skipped, and the daily reset, clear the snooze.
   target:
     entity:
-      integration: medication_reminder
+      integration: household_pill_watch
       domain: switch
   fields:
     minutes:
@@ -93,7 +93,7 @@ log_dose:
     matching supply decrements and the medication's "last taken" sensor updates.
   target:
     entity:
-      integration: medication_reminder
+      integration: household_pill_watch
       domain: button
   fields:
     taken_at:

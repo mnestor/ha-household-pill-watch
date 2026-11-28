@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 _MODULE = (
     Path(__file__).resolve().parent.parent
     / "custom_components"
-    / "medication_reminder"
+    / "household_pill_watch"
     / "dose_logic.py"
 )
 _spec = importlib.util.spec_from_file_location("dose_logic", _MODULE)

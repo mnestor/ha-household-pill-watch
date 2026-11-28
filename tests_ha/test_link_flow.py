@@ -5,7 +5,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.medication_reminder.const import (
+from custom_components.household_pill_watch.const import (
     CONF_PERSON,
     CONF_PHONE_DEVICE,
     DOMAIN,

@@ -1,4 +1,4 @@
-"""Diagnostics for the Medication Reminder integration.
+"""Diagnostics for the Household Pill Watch integration.
 
 Downloadable from the device/entry page; bundles the patient's config and the
 current state of every entity the entry created, to make support easy.

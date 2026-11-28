@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.0 (Household Pill Watch)
+
+Independent project, started from magikh0e/ha-medication-reminder v0.48.1 (MIT).
+New domain `household_pill_watch`. Adds per-patient clock that follows the
+patient's phone time zone, `scheduled_at`/`deadline_at`/`missed` on doses,
+Local time and Time zone sensors, person/phone linking, Skip-next switch, per-dose
+Skip buttons, and a 4-hour default latest-dose window.
+
+Entries below are the upstream history this project started from.
+
+
 All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),

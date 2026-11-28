@@ -3,8 +3,8 @@
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.medication_reminder.clock_runtime import DATA_CLOCKS
-from custom_components.medication_reminder.const import (
+from custom_components.household_pill_watch.clock_runtime import DATA_CLOCKS
+from custom_components.household_pill_watch.const import (
     CONF_PERSON,
     CONF_PHONE_DEVICE,
     DOMAIN,

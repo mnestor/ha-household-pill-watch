@@ -1,14 +1,26 @@
-![Medication Reminder logo](https://raw.githubusercontent.com/magikh0e/ha-medication-reminder/main/images/med-reminder-sm.png)
+# Household Pill Watch
 
-# Medication Reminder (Home Assistant integration)
+Medication reminders and pill counts for the people (and pets) in one household,
+for Home Assistant. Doses follow each person's phone time zone, so an 08:00 dose
+is due at 08:00 wherever they are.
+
+Household Pill Watch started from, and is grateful to,
+[magikh0e/ha-medication-reminder](https://github.com/magikh0e/ha-medication-reminder)
+(MIT). It is an independent project: report problems here, not upstream.
+
+---
+
+![Household Pill Watch logo](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/med-reminder-sm.png)
+
+# Household Pill Watch (Home Assistant integration)
 
 ![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)
 ![HACS: Default](https://img.shields.io/badge/HACS-Default-blue.svg)
-![Release](https://img.shields.io/github/v/release/magikh0e/ha-medication-reminder)
-[![Tests](https://img.shields.io/github/actions/workflow/status/magikh0e/ha-medication-reminder/test.yml?branch=main&label=tests)](https://github.com/magikh0e/ha-medication-reminder/actions/workflows/test.yml)
-[![Validate](https://img.shields.io/github/actions/workflow/status/magikh0e/ha-medication-reminder/validate.yml?branch=main&label=validate)](https://github.com/magikh0e/ha-medication-reminder/actions/workflows/validate.yml)
+![Release](https://img.shields.io/github/v/release/mnestor/household-pill-watch)
+[![Tests](https://img.shields.io/github/actions/workflow/status/mnestor/household-pill-watch/test.yml?branch=main&label=tests)](https://github.com/mnestor/household-pill-watch/actions/workflows/test.yml)
+[![Validate](https://img.shields.io/github/actions/workflow/status/mnestor/household-pill-watch/validate.yml?branch=main&label=validate)](https://github.com/mnestor/household-pill-watch/actions/workflows/validate.yml)
 
-[![Open your Home Assistant instance and add this repository to HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=magikh0e&repository=ha-medication-reminder&category=integration)
+[![Open your Home Assistant instance and add this repository to HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=mnestor&repository=household-pill-watch&category=integration)
 
 A Home Assistant custom integration for tracking medication doses, for pets *and*
 people. Add patients and their dose schedule **in the UI**; the integration
@@ -17,14 +29,14 @@ with the included companion automations for actionable, nagging, missed-dose
 reminders synced across every Companion app.
 
 This is the full-featured, actively developed version, and the recommended way
-to run Medication Reminder. An older, now-deprecated
-[ha-medication-reminder-yaml](https://github.com/magikh0e/ha-medication-reminder-yaml)
+to run Household Pill Watch. An older, now-deprecated
+[ha-medication-reminder-yaml](https://github.com/mnestor/household-pill-watch-yaml)
 package covered the core reminder, nag, and missed-dose flow in pure YAML; it
 still works for anyone already running it but is no longer maintained, and
 everything it did now lives here (UI-managed schedules, supply tracking, the
 as-needed/PRN tools, and the extra sensors and calendar).
 
-![Medication Reminder dashboard](https://raw.githubusercontent.com/magikh0e/ha-medication-reminder/main/images/dashboard.png)
+![Household Pill Watch dashboard](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/dashboard.png)
 
 > ⚠️ **Important.** This is a reminder aid, **not** a medical device. Validate it
 > on your own Home Assistant and keep a backup reminder method until you trust it,
@@ -32,7 +44,7 @@ as-needed/PRN tools, and the extra sensors and calendar).
 
 **Jump to:** [Highlights](#highlights) · [Installation](#installation) · [Dashboard](#dashboard) · [Roles](#roles--sharing) · [Settings](#settings-per-patient) · [Supply & refill](#supply--refill-tracking) · [Safety](#safety--fail-safes) · [Languages](#languages) · [Roadmap](#roadmap)
 
-Questions, setup help, or want to show off your setup? Come to [Discussions](https://github.com/magikh0e/ha-medication-reminder/discussions). Bugs and feature requests belong in [Issues](https://github.com/magikh0e/ha-medication-reminder/issues/new/choose).
+Questions, setup help, or want to show off your setup? Come to [Discussions](https://github.com/mnestor/household-pill-watch/discussions). Bugs and feature requests belong in [Issues](https://github.com/mnestor/household-pill-watch/issues/new/choose).
 
 ## Highlights
 
@@ -60,15 +72,15 @@ Questions, setup help, or want to show off your setup? Come to [Discussions](htt
 
 ### 1. Install the integration (HACS)
 
-Medication Reminder is in the **default HACS store**. Open HACS, search for
-**Medication Reminder**, install it, and restart Home Assistant. That is the
+Household Pill Watch is in the **default HACS store**. Open HACS, search for
+**Household Pill Watch**, install it, and restart Home Assistant. That is the
 whole install.
 
 Just merged into HACS and not showing yet? It can take a few hours to appear.
 Until then, or to install by hand, add
-`https://github.com/magikh0e/ha-medication-reminder` as an **Integration** under
+`https://github.com/mnestor/household-pill-watch` as an **Integration** under
 HACS, top-right menu, **Custom repositories**, install, and restart. (Or copy
-`custom_components/medication_reminder/` into your HA `config/custom_components/`
+`custom_components/household_pill_watch/` into your HA `config/custom_components/`
 and restart.)
 
 ### Updating from an earlier version
@@ -77,19 +89,19 @@ Already running an older version? You keep all your patients, doses, schedules,
 and supplies. You only need to update, and for the new early-dose warning, add
 one automation.
 
-1. **Update the integration:** in HACS, open **Medication Reminder**, use the
+1. **Update the integration:** in HACS, open **Household Pill Watch**, use the
    three-dot menu, **Redownload**, choose the latest version, then **restart Home
    Assistant**. Your existing config is preserved.
 2. **Core changes apply automatically** after the restart, including the
-   `medication_reminder_dose_given` and `medication_reminder_dose_undone` events
+   `household_pill_watch_dose_given` and `household_pill_watch_dose_undone` events
    and supply-restore-on-undo (un-marking a dose puts its supply count back).
 3. **For the early-dose warning (new in 0.10.0), add its automation** (see
    **3. Add the reminder automations** below). Import the
-   [`early_dose.yaml`](blueprints/automation/medication_reminder/early_dose.yaml)
+   [`early_dose.yaml`](blueprints/automation/household_pill_watch/early_dose.yaml)
    blueprint, or if you use the pasted
    [`companion-automations.yaml`](companion-automations.yaml), re-paste the
    updated file. If you copy the YAML, **replace** your existing
-   `medication_reminder_*` automations rather than adding a second copy, so
+   `household_pill_watch_*` automations rather than adding a second copy, so
    reminders are not duplicated.
 4. *(Optional)* **Switch from pasted YAML to blueprints.** Blueprints are new in
    0.10.0; to manage automations by one-click import and update, delete your old
@@ -97,21 +109,21 @@ one automation.
 
 ### 2. Add patients and doses
 
-1. **Settings, Devices & Services, Add Integration, Medication Reminder.**
+1. **Settings, Devices & Services, Add Integration, Household Pill Watch.**
 2. Enter the patient name (e.g. a pet or person), pick the **patient type** (Person / Dog / Cat / ..., which sets the icon), and the **notify target** (the person or group to remind). One patient per entry; add the integration again for more patients.
 3. On the entry, click **Configure** to **Add a dose** (pick a time, type the medications, and choose the **schedule**: days of the week - all days = daily - or every N days, an on/off cycle, specific days of the month, a relative/interval chain (N a day, each timed from when the last was taken), or as-needed/PRN). Optionally give the dose **additional times** (the same meds several times a day, split into separate doses), a **start date** and **end date** for a fixed-length course, and **Ask for amount when marking** for a variable dose. Repeat for each dose. **Edit a dose**, **Remove a dose**, **Add medication detail**, or open **Reminder settings** (type, notify target, time format, reset time, nag window/interval) there too.
 
-![Manage medications menu](https://raw.githubusercontent.com/magikh0e/ha-medication-reminder/main/images/managed-doses.png)
+![Manage medications menu](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/managed-doses.png)
 
 Each group opens its actions:
 
-![Doses submenu](https://raw.githubusercontent.com/magikh0e/ha-medication-reminder/main/images/doses-menu.png)
+![Doses submenu](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/doses-menu.png)
 
-![Supplies submenu](https://raw.githubusercontent.com/magikh0e/ha-medication-reminder/main/images/supplies-menu.png)
+![Supplies submenu](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/supplies-menu.png)
 
-![Medication details submenu](https://raw.githubusercontent.com/magikh0e/ha-medication-reminder/main/images/med-details-menu.png)
+![Medication details submenu](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/med-details-menu.png)
 
-![Add a dose form](https://raw.githubusercontent.com/magikh0e/ha-medication-reminder/main/images/add-a-dose.png)
+![Add a dose form](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/add-a-dose.png)
 
 Each dose appears as `switch.<patient>_<time>_<meds>` (e.g.
 `switch.bella_8_00_am_apoquel`; as-needed doses are `switch.<patient>_<meds>_as_needed`)
@@ -133,22 +145,22 @@ does **not** need a re-import; only re-import when a release note says a
 blueprint itself changed.
 
 - Reminders and missed-dose escalation (core, with the group-reminders-by-time toggle):
-  `https://github.com/magikh0e/ha-medication-reminder/blob/main/blueprints/automation/medication_reminder/medication_reminders.yaml`
+  `https://github.com/mnestor/household-pill-watch/blob/main/blueprints/automation/household_pill_watch/household_pill_watchs.yaml`
 - Notification actions (core, pairs with the above, handles the "Mark given", "Skip today", and "Remind me later" buttons; has the snooze-delay input):
-  `https://github.com/magikh0e/ha-medication-reminder/blob/main/blueprints/automation/medication_reminder/mark_given.yaml`
+  `https://github.com/mnestor/household-pill-watch/blob/main/blueprints/automation/household_pill_watch/mark_given.yaml`
 - Early-dose warning (optional):
-  `https://github.com/magikh0e/ha-medication-reminder/blob/main/blueprints/automation/medication_reminder/early_dose.yaml`
+  `https://github.com/mnestor/household-pill-watch/blob/main/blueprints/automation/household_pill_watch/early_dose.yaml`
 - Low-supply refill reminder (optional):
-  `https://github.com/magikh0e/ha-medication-reminder/blob/main/blueprints/automation/medication_reminder/low_supply.yaml`
+  `https://github.com/mnestor/household-pill-watch/blob/main/blueprints/automation/household_pill_watch/low_supply.yaml`
 - Un-mark alert (optional):
-  `https://github.com/magikh0e/ha-medication-reminder/blob/main/blueprints/automation/medication_reminder/unmark_alert.yaml`
+  `https://github.com/mnestor/household-pill-watch/blob/main/blueprints/automation/household_pill_watch/unmark_alert.yaml`
 
 **Or copy the YAML.** Paste the automations from
 [`companion-automations.yaml`](companion-automations.yaml) into your
 `automations.yaml` and reload; re-paste to update.
 
 > **Which file goes where (important).** The blueprint files listed above
-> (`medication_reminders.yaml`, `mark_given.yaml`, `early_dose.yaml`,
+> (`household_pill_watchs.yaml`, `mark_given.yaml`, `early_dose.yaml`,
 > `low_supply.yaml`, `unmark_alert.yaml`) use Home Assistant's `!input` tag and
 > **only work when imported by URL** (the blueprint step above). If you paste
 > their contents into `automations.yaml`, `configuration.yaml`, or a YAML editor,
@@ -198,7 +210,7 @@ for the Home Assistant app, and you re-import the blueprint to get the toggle.
 
 The automations send four kinds of notification:
 
-![Notification types](https://raw.githubusercontent.com/magikh0e/ha-medication-reminder/main/images/notification-types.png)
+![Notification types](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/notification-types.png)
 
 To preview any of these on demand (no waiting for a dose time, handy for a
 screenshot), add [`examples/simulate-reminder.yaml`](examples/simulate-reminder.yaml)
@@ -260,15 +272,15 @@ without it the pills fall back to amber). No names or entity_ids to change in an
 them. The standalone status panel is below if you want only that piece, and it needs
 no HACS cards at all.
 
-![Dashboard layout](https://raw.githubusercontent.com/magikh0e/ha-medication-reminder/main/images/dashboard-1col.png)
+![Dashboard layout](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/dashboard-1col.png)
 
 *The auto-discovering cards, shown here in the single-column layout; the responsive `lovelace-sections.yaml` reflows these same cards by screen width.*
 
-![Today summary card](https://raw.githubusercontent.com/magikh0e/ha-medication-reminder/main/images/DosingStatus.png)
+![Today summary card](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/DosingStatus.png)
 
 *The today summary: doses given vs. still due, what is overdue or upcoming, and the times already-given doses were taken.*
 
-![As needed (PRN) card](https://raw.githubusercontent.com/magikh0e/ha-medication-reminder/main/images/PRN-card.png)
+![As needed (PRN) card](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/PRN-card.png)
 
 *The As needed (PRN) card: a Log dose button per as-needed med, with its last-taken time, doses-today count, and rolling 30-day days-this-month count.*
 
@@ -278,7 +290,7 @@ A simple "all OK / attention needed" panel for the top of a dashboard, driven by
 the `needs_attention` sensors. Green when nothing is overdue, red (with who and
 what) when something needs investigating. Native card, no HACS needed:
 
-![Attention needed state](https://raw.githubusercontent.com/magikh0e/ha-medication-reminder/main/images/dashboard-attention-needed.png)
+![Attention needed state](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/dashboard-attention-needed.png)
 
 ```yaml
 type: markdown
@@ -326,7 +338,7 @@ and which days it applies), not just today. Auto-discovers all patients, respect
 each one's 12h/24h setting, and shows "Daily" or the specific days. Native
 markdown card, no HACS needed:
 
-![Schedule overview](https://raw.githubusercontent.com/magikh0e/ha-medication-reminder/main/images/ScheduleOverview.png)
+![Schedule overview](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/ScheduleOverview.png)
 
 ```yaml
 type: markdown
@@ -394,7 +406,7 @@ A read-only list of every medication a patient takes, with the optional detail
 
 Add the detail per medication in **Configure, Add medication detail**:
 
-![Medication detail form](https://raw.githubusercontent.com/magikh0e/ha-medication-reminder/main/images/medication-detail.png)
+![Medication detail form](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/medication-detail.png)
 
 It reads the `medications` sensor; native markdown card, no HACS needed:
 
@@ -410,7 +422,7 @@ content: |-
   {% endfor %}
 ```
 
-![Current medications card](https://raw.githubusercontent.com/magikh0e/ha-medication-reminder/main/images/current-medications.png)
+![Current medications card](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/current-medications.png)
 
 *The current-medications card: each patient's medications with strength and dosage, plus each med's dose times, for handing to a vet or doctor.*
 
@@ -441,13 +453,13 @@ To set it up:
    dashboard → Settings) so non-admin users cannot see it. Caregivers can still
    tap Mark given, log a PRN dose, and refill on the caregiver dashboard.
 
-![Caregiver dashboard](https://raw.githubusercontent.com/magikh0e/ha-medication-reminder/main/images/meds-caregiver.png)
+![Caregiver dashboard](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/meds-caregiver.png)
 
 *The caregiver dashboard: what to do now, mark a dose given, refill a low supply,
 and a current-medications reference. No config and no editable counts, so it is
 safe to share.*
 
-![Admin dashboard](https://raw.githubusercontent.com/magikh0e/ha-medication-reminder/main/images/admin-dashboard.png)
+![Admin dashboard](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/admin-dashboard.png)
 
 *The admin dashboard: a full per-patient setup audit, editable supply counts,
 attention and guard sensors, pointers to History and Logbook for adherence and
@@ -471,11 +483,11 @@ Each patient has its own **Configure, Reminder settings** with:
 The reset time is applied by the integration; the nag window/interval are exposed
 as switch attributes that the companion automations read.
 
-![Reminder settings](https://raw.githubusercontent.com/magikh0e/ha-medication-reminder/main/images/reminder-settings.png)
+![Reminder settings](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/reminder-settings.png)
 
 ## Supply & refill tracking
 
-![Supplies on hand](https://raw.githubusercontent.com/magikh0e/ha-medication-reminder/main/images/Supplies.png)
+![Supplies on hand](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/Supplies.png)
 
 *The supplies-on-hand card: each medication's units left plus a one-tap refill button; a medication at or below its threshold turns red.*
 
@@ -513,14 +525,14 @@ schedule). Each tracked medication then gets:
   shows which mode it is in: a `refill_mode` attribute (`set` or `add`), a
   `refill_amount` attribute, and a distinct icon (a plus-package in add mode). It
   also carries `patient` / `medication` attributes, so it can go on a dashboard
-  alongside the supply. It fires a `medication_reminder_supply_refill` event that
+  alongside the supply. It fires a `household_pill_watch_supply_refill` event that
   the supply number listens for.
 - `button.<patient>_log_<meds>_dose` - only created for **as-needed (PRN)** doses.
   Pressing it logs one dose and decrements the matching supply with **no
   once-per-day limit**, so a med taken several times a day is counted each press.
-  It fires a `medication_reminder_dose_logged` event. PRN doses have no schedule,
+  It fires a `household_pill_watch_dose_logged` event. PRN doses have no schedule,
   so the daily on/off switch does not count them; this button is how their supply
-  tracks. Call the `medication_reminder.log_dose` service on it with an optional
+  tracks. Call the `household_pill_watch.log_dose` service on it with an optional
   `taken_at` to record a dose taken earlier than now.
 - `sensor.<patient>_<med>_last_taken` (device class `timestamp`) - only created
   for **as-needed (PRN)** doses. **When that med was last logged** (button tap or
@@ -565,14 +577,14 @@ notify target for anything low.
 - `sensor.<patient>_medications` lists every medication the patient takes (gathered from their doses). Its state is the count of distinct medications; its `medications` attribute holds each one's optional detail (full name, strength, brand, prescribed-for, dosage) and its `summary` attribute is a ready-to-share "current medications" list. Add detail in **Configure, Medication detail** (it does not change the dose's short name).
 - The companion reminder automation iterates those switches and routes each reminder to its `notify_service` / `nag_minutes` / `nag_interval`, so adding a dose or changing a patient's settings in the UI needs **no** automation edits.
 - "Mark given" flips the switch on; the daily reset flips all off at the configured reset time.
-- **Skip a dose for the day.** The `medication_reminder.skip_today` service (target the dose's switch) clears a dose for the current day without taking it: reminders and missed-dose alerts stop, but the dose is **not** recorded as given and **no** supply is deducted. It is a third state, carried on the switch's `skipped_today` attribute, so `needs_attention` does not flag it overdue and `all_doses_given` counts it as handled. It resets at the daily reset, and marking the dose given cancels the skip (restoring supply if it had been given first). The reminder and missed-dose notifications carry a **Skip today** button that calls this (re-import the blueprints to get it). This is separate from the partial-dose `skipped` list on `mark_given`, which skips one med while the dose is still taken.
-- **Snooze a reminder ("remind me later").** The `medication_reminder.snooze` service (target the dose's switch, optional `minutes`, default 30) defers a dose's reminder without marking it given or skipped. It records a `snooze_until` time on the switch, and the reminder automation pushes that dose's whole nag window and its missed-dose escalation out to the later of the dose time and the snooze, so the reminder goes quiet and comes back once, later, if the dose is still not handled. The escalation is **deferred, not cancelled**. Marking the dose given or skipped, and the daily reset, clear the snooze. The reminder and missed-dose notifications carry a **Remind me later** button (re-import the blueprints to get it), and the delay is a blueprint input. The glanceable "needs attention" panel is not affected by a snooze: it still shows a snoozed-but-untaken dose once past its window, since the dose does still need taking; snooze only quiets the phone reminder.
+- **Skip a dose for the day.** The `household_pill_watch.skip_today` service (target the dose's switch) clears a dose for the current day without taking it: reminders and missed-dose alerts stop, but the dose is **not** recorded as given and **no** supply is deducted. It is a third state, carried on the switch's `skipped_today` attribute, so `needs_attention` does not flag it overdue and `all_doses_given` counts it as handled. It resets at the daily reset, and marking the dose given cancels the skip (restoring supply if it had been given first). The reminder and missed-dose notifications carry a **Skip today** button that calls this (re-import the blueprints to get it). This is separate from the partial-dose `skipped` list on `mark_given`, which skips one med while the dose is still taken.
+- **Snooze a reminder ("remind me later").** The `household_pill_watch.snooze` service (target the dose's switch, optional `minutes`, default 30) defers a dose's reminder without marking it given or skipped. It records a `snooze_until` time on the switch, and the reminder automation pushes that dose's whole nag window and its missed-dose escalation out to the later of the dose time and the snooze, so the reminder goes quiet and comes back once, later, if the dose is still not handled. The escalation is **deferred, not cancelled**. Marking the dose given or skipped, and the daily reset, clear the snooze. The reminder and missed-dose notifications carry a **Remind me later** button (re-import the blueprints to get it), and the delay is a blueprint input. The glanceable "needs attention" panel is not affected by a snooze: it still shows a snoozed-but-untaken dose once past its window, since the dose does still need taking; snooze only quiets the phone reminder.
 - **Pause a dose.** Turn on a dose's pause switch (created when **Pause switches** is enabled in Reminder settings) to suspend it: while paused it is treated as not scheduled, so it does not remind, does not flag overdue, does not count in `all_doses_given`, and does not decrement supply. The dose carries a `paused` attribute, the state is restart-safe, and turning the pause switch back off resumes the dose from where it was, no re-setup. For holding a med (a vet says stop for now, or between prescriptions) without deleting and re-adding it.
-- To log a dose taken at a **different time** than now, call the `medication_reminder.mark_given` service (target the dose's switch) with a `given_at` time. The plain switch is "Take Now"; the service is the "Specify Time" equivalent. Correcting the time on an already-given dose just updates the timestamp (it does not re-warn or re-decrement supply).
+- To log a dose taken at a **different time** than now, call the `household_pill_watch.mark_given` service (target the dose's switch) with a `given_at` time. The plain switch is "Take Now"; the service is the "Specify Time" equivalent. Correcting the time on an already-given dose just updates the timestamp (it does not re-warn or re-decrement supply).
 - **Adjustable amount at mark time.** For a med whose dose varies, turn on **Ask for amount when marking** on the dose (Add/Edit a dose, off by default). That creates a `number.<patient>_<time>_<meds>_amount` input; set it to the amount about to be taken, then mark the dose given any way (dashboard, notification, or service) and the matching supply decrements by that amount instead of the configured one. The switch carries the amount as a `marked_units` attribute, and the `mark_given` service also takes an optional `units` to pass it directly (handy from automations). The bundled dashboards show a "Dose amounts" card for the opted-in doses. It is off by default, so fixed-dose meds get no extra input.
 - **Partial dose (one med skipped).** For a dose that groups several meds, `mark_given` also takes an optional `skipped` list naming meds that were not taken this time. The dose is still marked given, but the supply for each skipped med is left alone, so you do not have to split a sometimes-missing med into its own dose to keep its count right. The skipped names show in the switch's `skipped` attribute and the given event, and clear on un-mark and the daily reset. Skips apply only when the dose is first marked (not on a later time-correction); the plain switch toggle marks the whole dose. Example:
   ```yaml
-  action: medication_reminder.mark_given
+  action: household_pill_watch.mark_given
   target:
     entity_id: switch.bella_8_00_am_apoquel_vitamin_d
   data:
@@ -580,19 +592,19 @@ notify target for anything low.
       - Vitamin D
   ```
   For a one-tap version on the dashboard, turn on **Partial-dose skip buttons** in Reminder settings. Each scheduled dose that groups two or more meds then gets a `button.<patient>_<time>_<meds>_skip_<med>` per med ("Mark given, skip <med>"), which marks that dose given with just that one med skipped. The bundled dashboards surface these in a "Took most of it" card for doses due and not yet given. It is off by default so single-med users get no extra entities; skipping two or more meds at once still uses the service with a full `skipped` list.
-- When a dose is marked given, the switch fires a `medication_reminder_dose_given` event (with `patient`, `dose_time`, `medications`, `scheduled_today`, `minutes_early`, `skipped`, `units`, `notify_service`), so companion automations can react cleanly. The bundled `med_early_given` automation uses it to warn when a dose is marked given well before its scheduled time, with an "undo" button that turns the dose back off. Un-marking a dose fires `medication_reminder_dose_undone`, which restores that dose's supply count. Skipping a dose for the day fires `medication_reminder_dose_skipped` (with `patient`, `dose_time`, `medications`, `notify_service`), which the mark-given blueprint uses to clear the reminder. Snoozing a dose fires `medication_reminder_dose_snoozed` (also with `snooze_until`), which clears the current reminder notification.
+- When a dose is marked given, the switch fires a `household_pill_watch_dose_given` event (with `patient`, `dose_time`, `medications`, `scheduled_today`, `minutes_early`, `skipped`, `units`, `notify_service`), so companion automations can react cleanly. The bundled `med_early_given` automation uses it to warn when a dose is marked given well before its scheduled time, with an "undo" button that turns the dose back off. Un-marking a dose fires `household_pill_watch_dose_undone`, which restores that dose's supply count. Skipping a dose for the day fires `household_pill_watch_dose_skipped` (with `patient`, `dose_time`, `medications`, `notify_service`), which the mark-given blueprint uses to clear the reminder. Snoozing a dose fires `household_pill_watch_dose_snoozed` (also with `snooze_until`), which clears the current reminder notification.
 
 The `calendar.<patient>_medication` entity lays the whole schedule out by day,
 which makes every-N-days and on/off-cycle doses easy to see at a glance:
 
-![Medication calendar](https://raw.githubusercontent.com/magikh0e/ha-medication-reminder/main/images/calendar.png)
+![Medication calendar](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/calendar.png)
 
 ### Marking a dose from a sensor, NFC tag, or button
 
 Because a dose is just a `switch.<patient>_<time>` entity, anything in Home
 Assistant can mark it given, not only a notification tap. A contact sensor on a
 pill box, an NFC tag on the bottle, a dashboard button, even a smart scale, just
-turn the switch on (or call `medication_reminder.mark_given` to also record the
+turn the switch on (or call `household_pill_watch.mark_given` to also record the
 actual taken-time):
 
 ```yaml
@@ -601,7 +613,7 @@ trigger:
     entity_id: binary_sensor.pill_box_lid   # your sensor, tag, or button
     to: "on"
 action:
-  - action: medication_reminder.mark_given
+  - action: household_pill_watch.mark_given
     target:
       entity_id: switch.bella_8_00_am_apoquel   # the dose that trigger is for
     data:
@@ -635,9 +647,9 @@ safety-relevant behaviours:
   blueprint to get it.
 - **Early-dose / soft over-dose warning.** Marking a dose well before its scheduled
   time warns the caretaker and offers an **undo** button. The switch reports
-  `minutes_early` on the `medication_reminder_dose_given` event so automations can
+  `minutes_early` on the `household_pill_watch_dose_given` event so automations can
   react.
-- **Reversible marking.** Un-marking a dose fires `medication_reminder_dose_undone`
+- **Reversible marking.** Un-marking a dose fires `household_pill_watch_dose_undone`
   and restores the supply count, so an accidental "given" tap is fully undone, not
   left as a permanent miscount.
 - **Crash-safe state.** Dose state and the `given_at` time are written to disk on
@@ -668,14 +680,14 @@ with **German** (`de`), **Dutch** (`nl`), **French** (`fr`), **Spanish** (`es`),
 falls back to English, so a partial translation is always safe.
 
 Want your language added? It is a single-file pull request: copy
-[`en.json`](custom_components/medication_reminder/translations/en.json) to
+[`en.json`](custom_components/household_pill_watch/translations/en.json) to
 `<lang>.json`, translate the values (keep the keys and `{placeholders}` like
 `{medication}` exactly as-is), and open a PR with just that one file. A
 Translations CI check reports each locale's coverage against English
 automatically, and `python scripts/check_translations.py` runs the same report
 locally. See
-[`translations/README.md`](custom_components/medication_reminder/translations/README.md)
-and the tracking issue [#13](https://github.com/magikh0e/ha-medication-reminder/issues/13).
+[`translations/README.md`](custom_components/household_pill_watch/translations/README.md)
+and the tracking issue [#13](https://github.com/mnestor/household-pill-watch/issues/13).
 
 ## Why entities + YAML (not all-in-one, yet)
 
@@ -697,7 +709,7 @@ territory. A future version may move reminders into the integration itself.
 
 - More schedule types beyond day-of-week: every-N-days (0.11.0), on/off cycles e.g. 21 on / 7 off (0.12.0), as-needed PRN (0.14.0, suggested by community member IOT7712), and day-of-month / monthly (0.15.0, suggested by community member ggaltqq).
 - As-needed (PRN) display polish: PRN doses named by their medication (e.g. "Ibuprofen (as needed)"), with the placeholder 00:00 time dropped from the schedule view (0.15.1). (Suggested by a community member.)
-- Specify the time a dose was taken: the `medication_reminder.mark_given` service with `given_at` for scheduled (switch) doses (0.16.0), and `medication_reminder.log_dose` with `taken_at` for as-needed (PRN) doses (0.17.0), each updating a `<med>_last_taken` sensor.
+- Specify the time a dose was taken: the `household_pill_watch.mark_given` service with `given_at` for scheduled (switch) doses (0.16.0), and `household_pill_watch.log_dose` with `taken_at` for as-needed (PRN) doses (0.17.0), each updating a `<med>_last_taken` sensor.
 - HACS default store: merged into the HACS default repository list ([hacs/default#8536](https://github.com/hacs/default/pull/8536)), so the integration installs straight from HACS by search, with no custom repository needed.
 - Over-dose guard for as-needed (PRN) meds: a minimum interval between doses and a max-per-day cap, surfaced as a `<med>_dose_guard` problem sensor that warns when another dose now would be too soon or over the cap (0.19.0). Builds on the early-dose warning (0.10.0) and PRN taken-time recording (0.17.0). (Idea from community member IOT7712.)
 - Per-medication detail: optional strength/mg, brand, the condition it was prescribed for, a dosage summary, and a full name separate from the short reminder name, plus a `<patient>_medications` "current medications" view for handing a provider the "what" rather than the "when" (0.20.0). (Suggested by GitHub user VGrol.)
@@ -752,8 +764,7 @@ languages, and for the clean, complete locale files.
 
 Free and open-source, built and maintained in my own time, with no accounts, tracking, or ads. If it has saved you a missed dose or some hassle, a coffee is always appreciated and helps keep it going.
 
-[![Buy me a coffee](https://raw.githubusercontent.com/magikh0e/ha-medication-reminder/main/images/buy-me-a-coffee.png)](https://buymeacoffee.com/magikh0e)
 
 ## License
 
-[MIT](LICENSE) © magikh0e
+[MIT](LICENSE) © Mike Nestor, based on [ha-medication-reminder](https://github.com/magikh0e/ha-medication-reminder) © magikh0e

@@ -1,6 +1,6 @@
 # Dashboards
 
-Ready-made Lovelace dashboards for the Medication Reminder integration. They all
+Ready-made Lovelace dashboards for the Household Pill Watch integration. They all
 auto-discover your patients and doses, so there are no entity IDs to edit: add one
 and it fills itself in. Every layout needs the two HACS frontend cards
 [auto-entities](https://github.com/thomasloven/lovelace-auto-entities) and

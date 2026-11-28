@@ -2,7 +2,7 @@
 # ⚠️ Do NOT use "Add Card → Manual" (that is for the lovelace-card*.yaml single-card files).
 #
 # ============================================================
-# Medication Reminder: caregiver dashboard (Sections view)
+# Household Pill Watch: caregiver dashboard (Sections view)
 #
 # A simplified, do-focused view for day-to-day caregivers: status,
 # today's doses (tap to mark given), as-needed logging, low supplies to

@@ -17,7 +17,7 @@ from pathlib import Path
 _CONST = (
     Path(__file__).resolve().parent.parent
     / "custom_components"
-    / "medication_reminder"
+    / "household_pill_watch"
     / "const.py"
 )
 _spec = importlib.util.spec_from_file_location("med_const", _CONST)

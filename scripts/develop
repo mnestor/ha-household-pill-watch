@@ -30,7 +30,7 @@ if [[ ! -f "${CONFIG_DIR}/configuration.yaml" ]]; then
           "${CONFIG_DIR}/scripts.yaml" \
           "${CONFIG_DIR}/scenes.yaml"
     cat > "${CONFIG_DIR}/configuration.yaml" <<'YAML'
-# Minimal dev config for the Medication Reminder integration.
+# Minimal dev config for the Household Pill Watch integration.
 # Avoids default_config (it pulls in go2rtc, which needs a binary not present
 # in a bare venv/Core install). Add components here as you need them.
 frontend:
@@ -44,14 +44,14 @@ scene: !include scenes.yaml
 logger:
   default: info
   logs:
-    custom_components.medication_reminder: debug
+    custom_components.household_pill_watch: debug
 YAML
 fi
 
 # Make this integration visible to HA via custom_components.
 mkdir -p "${CONFIG_DIR}/custom_components"
-ln -sfn "${PWD}/custom_components/medication_reminder" \
-       "${CONFIG_DIR}/custom_components/medication_reminder"
+ln -sfn "${PWD}/custom_components/household_pill_watch" \
+       "${CONFIG_DIR}/custom_components/household_pill_watch"
 
 # Run Home Assistant (Ctrl+C to stop).
 hass --config "${CONFIG_DIR}" --debug

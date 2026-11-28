@@ -1,10 +1,10 @@
-"""Constants for the Medication Reminder integration."""
+"""Constants for the Household Pill Watch integration."""
 
 import calendar
 import re
 from datetime import date, datetime, timedelta
 
-DOMAIN = "medication_reminder"
+DOMAIN = "household_pill_watch"
 
 # Events fired on the HA bus when a dose is marked given / un-marked.
 EVENT_DOSE_GIVEN = f"{DOMAIN}_dose_given"

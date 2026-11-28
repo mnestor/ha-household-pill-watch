@@ -1,12 +1,12 @@
 blueprint:
-  name: Medication Reminder - low supply refill reminder
+  name: Household Pill Watch - low supply refill reminder
   description: >
     Once a day, notifies for any medication whose supply has reached its low
     threshold. Auto-discovers the per-patient "supplies low" sensors created by
     the integration. Optional; only useful if you track supplies.
   domain: automation
-  author: magikh0e
-  source_url: https://github.com/magikh0e/ha-medication-reminder/blob/main/blueprints/automation/medication_reminder/low_supply.yaml
+  author: mnestor (based on work by magikh0e)
+  source_url: https://github.com/mnestor/household-pill-watch/blob/main/blueprints/automation/household_pill_watch/low_supply.yaml
   input:
     fallback_notify:
       name: Fallback notify target

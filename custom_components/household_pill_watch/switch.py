@@ -365,7 +365,7 @@ class MedicationDoseSwitch(SwitchEntity, RestoreEntity):
         self._attr_device_info = {
             "identifiers": {(DOMAIN, entry.entry_id)},
             "name": patient,
-            "manufacturer": "Medication Reminder",
+            "manufacturer": "Household Pill Watch",
         }
 
     def _format_time(self, hhmm: str) -> str:
@@ -929,7 +929,7 @@ class MedicationDosePauseSwitch(SwitchEntity):
         self._attr_device_info = {
             "identifiers": {(DOMAIN, entry.entry_id)},
             "name": patient,
-            "manufacturer": "Medication Reminder",
+            "manufacturer": "Household Pill Watch",
         }
 
     @property

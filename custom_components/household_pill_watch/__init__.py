@@ -1,4 +1,4 @@
-"""The Medication Reminder integration.
+"""The Household Pill Watch integration.
 
 One config entry per patient. Each entry creates a switch per dose (on = given
 today) and a binary sensor that is on when all of that patient's doses are
