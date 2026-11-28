@@ -10,17 +10,17 @@ Household Pill Watch started from, and is grateful to,
 
 ---
 
-![Household Pill Watch logo](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/med-reminder-sm.png)
+![Household Pill Watch logo](https://raw.githubusercontent.com/mnestor/ha-household-pill-watch/main/images/med-reminder-sm.png)
 
 # Household Pill Watch (Home Assistant integration)
 
 ![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)
 ![HACS: Default](https://img.shields.io/badge/HACS-Default-blue.svg)
-![Release](https://img.shields.io/github/v/release/mnestor/household-pill-watch)
-[![Tests](https://img.shields.io/github/actions/workflow/status/mnestor/household-pill-watch/test.yml?branch=main&label=tests)](https://github.com/mnestor/household-pill-watch/actions/workflows/test.yml)
-[![Validate](https://img.shields.io/github/actions/workflow/status/mnestor/household-pill-watch/validate.yml?branch=main&label=validate)](https://github.com/mnestor/household-pill-watch/actions/workflows/validate.yml)
+![Release](https://img.shields.io/github/v/release/mnestor/ha-household-pill-watch)
+[![Tests](https://img.shields.io/github/actions/workflow/status/mnestor/ha-household-pill-watch/test.yml?branch=main&label=tests)](https://github.com/mnestor/ha-household-pill-watch/actions/workflows/test.yml)
+[![Validate](https://img.shields.io/github/actions/workflow/status/mnestor/ha-household-pill-watch/validate.yml?branch=main&label=validate)](https://github.com/mnestor/ha-household-pill-watch/actions/workflows/validate.yml)
 
-[![Open your Home Assistant instance and add this repository to HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=mnestor&repository=household-pill-watch&category=integration)
+[![Open your Home Assistant instance and add this repository to HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=mnestor&repository=ha-household-pill-watch&category=integration)
 
 A Home Assistant custom integration for tracking medication doses, for pets *and*
 people. Add patients and their dose schedule **in the UI**; the integration
@@ -30,13 +30,13 @@ reminders synced across every Companion app.
 
 This is the full-featured, actively developed version, and the recommended way
 to run Household Pill Watch. An older, now-deprecated
-[ha-medication-reminder-yaml](https://github.com/mnestor/household-pill-watch-yaml)
+[ha-medication-reminder-yaml](https://github.com/mnestor/ha-household-pill-watch-yaml)
 package covered the core reminder, nag, and missed-dose flow in pure YAML; it
 still works for anyone already running it but is no longer maintained, and
 everything it did now lives here (UI-managed schedules, supply tracking, the
 as-needed/PRN tools, and the extra sensors and calendar).
 
-![Household Pill Watch dashboard](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/dashboard.png)
+![Household Pill Watch dashboard](https://raw.githubusercontent.com/mnestor/ha-household-pill-watch/main/images/dashboard.png)
 
 > ⚠️ **Important.** This is a reminder aid, **not** a medical device. Validate it
 > on your own Home Assistant and keep a backup reminder method until you trust it,
@@ -44,7 +44,7 @@ as-needed/PRN tools, and the extra sensors and calendar).
 
 **Jump to:** [Highlights](#highlights) · [Installation](#installation) · [Dashboard](#dashboard) · [Roles](#roles--sharing) · [Settings](#settings-per-patient) · [Supply & refill](#supply--refill-tracking) · [Safety](#safety--fail-safes) · [Languages](#languages) · [Roadmap](#roadmap)
 
-Questions, setup help, or want to show off your setup? Come to [Discussions](https://github.com/mnestor/household-pill-watch/discussions). Bugs and feature requests belong in [Issues](https://github.com/mnestor/household-pill-watch/issues/new/choose).
+Questions, setup help, or want to show off your setup? Come to [Discussions](https://github.com/mnestor/ha-household-pill-watch/discussions). Bugs and feature requests belong in [Issues](https://github.com/mnestor/ha-household-pill-watch/issues/new/choose).
 
 ## Highlights
 
@@ -78,7 +78,7 @@ whole install.
 
 Just merged into HACS and not showing yet? It can take a few hours to appear.
 Until then, or to install by hand, add
-`https://github.com/mnestor/household-pill-watch` as an **Integration** under
+`https://github.com/mnestor/ha-household-pill-watch` as an **Integration** under
 HACS, top-right menu, **Custom repositories**, install, and restart. (Or copy
 `custom_components/household_pill_watch/` into your HA `config/custom_components/`
 and restart.)
@@ -113,17 +113,17 @@ one automation.
 2. Enter the patient name (e.g. a pet or person), pick the **patient type** (Person / Dog / Cat / ..., which sets the icon), and the **notify target** (the person or group to remind). One patient per entry; add the integration again for more patients.
 3. On the entry, click **Configure** to **Add a dose** (pick a time, type the medications, and choose the **schedule**: days of the week - all days = daily - or every N days, an on/off cycle, specific days of the month, a relative/interval chain (N a day, each timed from when the last was taken), or as-needed/PRN). Optionally give the dose **additional times** (the same meds several times a day, split into separate doses), a **start date** and **end date** for a fixed-length course, and **Ask for amount when marking** for a variable dose. Repeat for each dose. **Edit a dose**, **Remove a dose**, **Add medication detail**, or open **Reminder settings** (type, notify target, time format, reset time, nag window/interval) there too.
 
-![Manage medications menu](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/managed-doses.png)
+![Manage medications menu](https://raw.githubusercontent.com/mnestor/ha-household-pill-watch/main/images/managed-doses.png)
 
 Each group opens its actions:
 
-![Doses submenu](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/doses-menu.png)
+![Doses submenu](https://raw.githubusercontent.com/mnestor/ha-household-pill-watch/main/images/doses-menu.png)
 
-![Supplies submenu](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/supplies-menu.png)
+![Supplies submenu](https://raw.githubusercontent.com/mnestor/ha-household-pill-watch/main/images/supplies-menu.png)
 
-![Medication details submenu](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/med-details-menu.png)
+![Medication details submenu](https://raw.githubusercontent.com/mnestor/ha-household-pill-watch/main/images/med-details-menu.png)
 
-![Add a dose form](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/add-a-dose.png)
+![Add a dose form](https://raw.githubusercontent.com/mnestor/ha-household-pill-watch/main/images/add-a-dose.png)
 
 Each dose appears as `switch.<patient>_<time>_<meds>` (e.g.
 `switch.bella_8_00_am_apoquel`; as-needed doses are `switch.<patient>_<meds>_as_needed`)
@@ -145,15 +145,15 @@ does **not** need a re-import; only re-import when a release note says a
 blueprint itself changed.
 
 - Reminders and missed-dose escalation (core, with the group-reminders-by-time toggle):
-  `https://github.com/mnestor/household-pill-watch/blob/main/blueprints/automation/household_pill_watch/household_pill_watchs.yaml`
+  `https://github.com/mnestor/ha-household-pill-watch/blob/main/blueprints/automation/household_pill_watch/household_pill_watchs.yaml`
 - Notification actions (core, pairs with the above, handles the "Mark given", "Skip today", and "Remind me later" buttons; has the snooze-delay input):
-  `https://github.com/mnestor/household-pill-watch/blob/main/blueprints/automation/household_pill_watch/mark_given.yaml`
+  `https://github.com/mnestor/ha-household-pill-watch/blob/main/blueprints/automation/household_pill_watch/mark_given.yaml`
 - Early-dose warning (optional):
-  `https://github.com/mnestor/household-pill-watch/blob/main/blueprints/automation/household_pill_watch/early_dose.yaml`
+  `https://github.com/mnestor/ha-household-pill-watch/blob/main/blueprints/automation/household_pill_watch/early_dose.yaml`
 - Low-supply refill reminder (optional):
-  `https://github.com/mnestor/household-pill-watch/blob/main/blueprints/automation/household_pill_watch/low_supply.yaml`
+  `https://github.com/mnestor/ha-household-pill-watch/blob/main/blueprints/automation/household_pill_watch/low_supply.yaml`
 - Un-mark alert (optional):
-  `https://github.com/mnestor/household-pill-watch/blob/main/blueprints/automation/household_pill_watch/unmark_alert.yaml`
+  `https://github.com/mnestor/ha-household-pill-watch/blob/main/blueprints/automation/household_pill_watch/unmark_alert.yaml`
 
 **Or copy the YAML.** Paste the automations from
 [`companion-automations.yaml`](companion-automations.yaml) into your
@@ -210,7 +210,7 @@ for the Home Assistant app, and you re-import the blueprint to get the toggle.
 
 The automations send four kinds of notification:
 
-![Notification types](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/notification-types.png)
+![Notification types](https://raw.githubusercontent.com/mnestor/ha-household-pill-watch/main/images/notification-types.png)
 
 To preview any of these on demand (no waiting for a dose time, handy for a
 screenshot), add [`examples/simulate-reminder.yaml`](examples/simulate-reminder.yaml)
@@ -272,15 +272,15 @@ without it the pills fall back to amber). No names or entity_ids to change in an
 them. The standalone status panel is below if you want only that piece, and it needs
 no HACS cards at all.
 
-![Dashboard layout](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/dashboard-1col.png)
+![Dashboard layout](https://raw.githubusercontent.com/mnestor/ha-household-pill-watch/main/images/dashboard-1col.png)
 
 *The auto-discovering cards, shown here in the single-column layout; the responsive `lovelace-sections.yaml` reflows these same cards by screen width.*
 
-![Today summary card](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/DosingStatus.png)
+![Today summary card](https://raw.githubusercontent.com/mnestor/ha-household-pill-watch/main/images/DosingStatus.png)
 
 *The today summary: doses given vs. still due, what is overdue or upcoming, and the times already-given doses were taken.*
 
-![As needed (PRN) card](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/PRN-card.png)
+![As needed (PRN) card](https://raw.githubusercontent.com/mnestor/ha-household-pill-watch/main/images/PRN-card.png)
 
 *The As needed (PRN) card: a Log dose button per as-needed med, with its last-taken time, doses-today count, and rolling 30-day days-this-month count.*
 
@@ -290,7 +290,7 @@ A simple "all OK / attention needed" panel for the top of a dashboard, driven by
 the `needs_attention` sensors. Green when nothing is overdue, red (with who and
 what) when something needs investigating. Native card, no HACS needed:
 
-![Attention needed state](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/dashboard-attention-needed.png)
+![Attention needed state](https://raw.githubusercontent.com/mnestor/ha-household-pill-watch/main/images/dashboard-attention-needed.png)
 
 ```yaml
 type: markdown
@@ -338,7 +338,7 @@ and which days it applies), not just today. Auto-discovers all patients, respect
 each one's 12h/24h setting, and shows "Daily" or the specific days. Native
 markdown card, no HACS needed:
 
-![Schedule overview](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/ScheduleOverview.png)
+![Schedule overview](https://raw.githubusercontent.com/mnestor/ha-household-pill-watch/main/images/ScheduleOverview.png)
 
 ```yaml
 type: markdown
@@ -406,7 +406,7 @@ A read-only list of every medication a patient takes, with the optional detail
 
 Add the detail per medication in **Configure, Add medication detail**:
 
-![Medication detail form](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/medication-detail.png)
+![Medication detail form](https://raw.githubusercontent.com/mnestor/ha-household-pill-watch/main/images/medication-detail.png)
 
 It reads the `medications` sensor; native markdown card, no HACS needed:
 
@@ -422,7 +422,7 @@ content: |-
   {% endfor %}
 ```
 
-![Current medications card](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/current-medications.png)
+![Current medications card](https://raw.githubusercontent.com/mnestor/ha-household-pill-watch/main/images/current-medications.png)
 
 *The current-medications card: each patient's medications with strength and dosage, plus each med's dose times, for handing to a vet or doctor.*
 
@@ -453,13 +453,13 @@ To set it up:
    dashboard → Settings) so non-admin users cannot see it. Caregivers can still
    tap Mark given, log a PRN dose, and refill on the caregiver dashboard.
 
-![Caregiver dashboard](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/meds-caregiver.png)
+![Caregiver dashboard](https://raw.githubusercontent.com/mnestor/ha-household-pill-watch/main/images/meds-caregiver.png)
 
 *The caregiver dashboard: what to do now, mark a dose given, refill a low supply,
 and a current-medications reference. No config and no editable counts, so it is
 safe to share.*
 
-![Admin dashboard](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/admin-dashboard.png)
+![Admin dashboard](https://raw.githubusercontent.com/mnestor/ha-household-pill-watch/main/images/admin-dashboard.png)
 
 *The admin dashboard: a full per-patient setup audit, editable supply counts,
 attention and guard sensors, pointers to History and Logbook for adherence and
@@ -483,11 +483,11 @@ Each patient has its own **Configure, Reminder settings** with:
 The reset time is applied by the integration; the nag window/interval are exposed
 as switch attributes that the companion automations read.
 
-![Reminder settings](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/reminder-settings.png)
+![Reminder settings](https://raw.githubusercontent.com/mnestor/ha-household-pill-watch/main/images/reminder-settings.png)
 
 ## Supply & refill tracking
 
-![Supplies on hand](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/Supplies.png)
+![Supplies on hand](https://raw.githubusercontent.com/mnestor/ha-household-pill-watch/main/images/Supplies.png)
 
 *The supplies-on-hand card: each medication's units left plus a one-tap refill button; a medication at or below its threshold turns red.*
 
@@ -597,7 +597,7 @@ notify target for anything low.
 The `calendar.<patient>_medication` entity lays the whole schedule out by day,
 which makes every-N-days and on/off-cycle doses easy to see at a glance:
 
-![Medication calendar](https://raw.githubusercontent.com/mnestor/household-pill-watch/main/images/calendar.png)
+![Medication calendar](https://raw.githubusercontent.com/mnestor/ha-household-pill-watch/main/images/calendar.png)
 
 ### Marking a dose from a sensor, NFC tag, or button
 
@@ -687,7 +687,7 @@ Translations CI check reports each locale's coverage against English
 automatically, and `python scripts/check_translations.py` runs the same report
 locally. See
 [`translations/README.md`](custom_components/household_pill_watch/translations/README.md)
-and the tracking issue [#13](https://github.com/mnestor/household-pill-watch/issues/13).
+and the tracking issue [#13](https://github.com/mnestor/ha-household-pill-watch/issues/13).
 
 ## Why entities + YAML (not all-in-one, yet)
 

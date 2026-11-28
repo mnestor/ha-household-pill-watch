@@ -10,7 +10,7 @@ blueprint:
     notification (toggle below) that taps through to your dashboard.
   domain: automation
   author: mnestor (based on work by magikh0e)
-  source_url: https://github.com/mnestor/household-pill-watch/blob/main/blueprints/automation/household_pill_watch/household_pill_watchs.yaml
+  source_url: https://github.com/mnestor/ha-household-pill-watch/blob/main/blueprints/automation/household_pill_watch/household_pill_watchs.yaml
   input:
     fallback_notify:
       name: Fallback notify target

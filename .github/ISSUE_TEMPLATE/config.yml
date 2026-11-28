@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Questions and setup help
-    url: https://github.com/mnestor/household-pill-watch/discussions/categories/q-a
+    url: https://github.com/mnestor/ha-household-pill-watch/discussions/categories/q-a
     about: How-do-I and setup questions get a faster answer here than in an issue.
   - name: Ideas and general discussion
-    url: https://github.com/mnestor/household-pill-watch/discussions
+    url: https://github.com/mnestor/ha-household-pill-watch/discussions
     about: Float an idea, share your setup, or chat about medication tracking in Home Assistant.
