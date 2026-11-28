@@ -16,6 +16,13 @@ from homeassistant.helpers import (
 )
 from homeassistant.util import dt as dt_util, slugify
 
+from .edit_logic import (
+    dose_from_input,
+    dose_key_exists,
+    end_before_start,
+    medication_record,
+    supply_record,
+)
 from .patient_clock import phone_devices_for_person
 from .const import (
     CONF_ANCHOR_DATE,
@@ -110,11 +117,7 @@ from .const import (
     DEFAULT_SUPPLY_UNITS,
     DEFAULT_TIME_FORMAT,
     DOMAIN,
-    SCHEDULE_CYCLE,
-    SCHEDULE_INTERVAL,
-    SCHEDULE_MONTHLY,
     SCHEDULE_PRN,
-    SCHEDULE_RELATIVE,
     SUPPLY_UNITS,
     dose_max_per_day,
     dose_min_interval_hours,
@@ -726,102 +729,19 @@ class MedicationReminderOptionsFlow(config_entries.OptionsFlow):
     def _dose_key_exists(
         self, dose: dict[str, Any], skip_index: int | None = None
     ) -> bool:
-        """Whether another dose already has this dose's time + medications (which
-        would collide on the same switch entity id). skip_index ignores the dose
-        being edited."""
-
-        def key(d: dict[str, Any]) -> str:
-            return slugify(
-                str(d.get(CONF_TIME, ""))[:5] + "_" + str(d.get(CONF_MEDS, ""))
-            )
-
-        target = key(dose)
-        for i, d in enumerate(self._entry.options.get(CONF_DOSES, [])):
-            if i != skip_index and key(d) == target:
-                return True
-        return False
+        """Whether another dose already has this time + medications."""
+        return dose_key_exists(
+            self._entry.options.get(CONF_DOSES, []), dose, skip_index
+        )
 
     @staticmethod
     def _dose_from_input(user_input: dict[str, Any]) -> dict[str, Any]:
-        """Build a dose record from the add/edit form input. Fields for schedule
-        types other than the chosen one are ignored."""
-        stype = user_input.get(CONF_SCHEDULE_TYPE, DEFAULT_SCHEDULE_TYPE)
-        dose = {
-            CONF_TIME: str(user_input[CONF_TIME])[:5],
-            CONF_MEDS: user_input[CONF_MEDS],
-            CONF_SCHEDULE_TYPE: stype,
-            CONF_DOSE_UNITS: float(user_input.get(CONF_DOSE_UNITS, 0) or 0),
-            CONF_ASK_UNITS: bool(user_input.get(CONF_ASK_UNITS, False)),
-        }
-        if stype == SCHEDULE_INTERVAL:
-            dose[CONF_INTERVAL_DAYS] = int(
-                user_input.get(CONF_INTERVAL_DAYS, DEFAULT_INTERVAL_DAYS)
-            )
-            dose[CONF_DAYS] = list(DEFAULT_DAYS)
-        elif stype == SCHEDULE_CYCLE:
-            dose[CONF_CYCLE_ON] = int(user_input.get(CONF_CYCLE_ON, DEFAULT_CYCLE_ON))
-            dose[CONF_CYCLE_OFF] = int(
-                user_input.get(CONF_CYCLE_OFF, DEFAULT_CYCLE_OFF)
-            )
-            dose[CONF_DAYS] = list(DEFAULT_DAYS)
-        elif stype == SCHEDULE_MONTHLY:
-            dose[CONF_MONTH_DAYS] = [
-                int(d) for d in (user_input.get(CONF_MONTH_DAYS) or DEFAULT_MONTH_DAYS)
-            ]
-            dose[CONF_DAYS] = list(DEFAULT_DAYS)
-        elif stype == SCHEDULE_RELATIVE:
-            # N doses a day, the first at the chosen time (the anchor), each later
-            # one timed from when the previous was taken. Runs on the chosen days;
-            # ask-for-amount is not offered here (legs share the chain's amount).
-            dose[CONF_RELATIVE_COUNT] = int(
-                user_input.get(CONF_RELATIVE_COUNT, DEFAULT_RELATIVE_COUNT)
-            )
-            dose[CONF_RELATIVE_OFFSET_HOURS] = float(
-                user_input.get(
-                    CONF_RELATIVE_OFFSET_HOURS, DEFAULT_RELATIVE_OFFSET_HOURS
-                )
-            )
-            dose[CONF_DAYS] = user_input.get(CONF_DAYS) or list(DEFAULT_DAYS)
-            dose[CONF_ASK_UNITS] = False
-        elif stype == SCHEDULE_PRN:
-            # As needed: no schedule fields. days are ignored by is_due() for PRN,
-            # but keep the key present for a uniform dose shape. The over-dose
-            # guard (min interval / max per day) applies here.
-            dose[CONF_DAYS] = list(DEFAULT_DAYS)
-            dose[CONF_MIN_INTERVAL_HOURS] = float(
-                user_input.get(CONF_MIN_INTERVAL_HOURS, DEFAULT_MIN_INTERVAL_HOURS)
-            )
-            dose[CONF_MAX_PER_DAY] = int(
-                user_input.get(CONF_MAX_PER_DAY, DEFAULT_MAX_PER_DAY)
-            )
-        else:
-            dose[CONF_DAYS] = user_input.get(CONF_DAYS) or list(DEFAULT_DAYS)
-        # Start date (anchor): honoured as a universal "no reminders before this
-        # date" by is_due for every scheduled type. For interval and cycle it is
-        # also the cadence origin, so there it defaults to today when left blank;
-        # for daily/weekly and monthly it is stored only when a date is given.
-        if stype in (SCHEDULE_INTERVAL, SCHEDULE_CYCLE):
-            dose[CONF_ANCHOR_DATE] = str(
-                user_input.get(CONF_ANCHOR_DATE) or dt_util.now().date().isoformat()
-            )[:10]
-        elif stype != SCHEDULE_PRN:
-            anchor = user_input.get(CONF_ANCHOR_DATE)
-            if anchor:
-                dose[CONF_ANCHOR_DATE] = str(anchor)[:10]
-        # Optional end date: a universal "no reminders after this date", stored for
-        # any scheduled type when given (PRN has no schedule to end).
-        if stype != SCHEDULE_PRN:
-            end = user_input.get(CONF_END_DATE)
-            if end:
-                dose[CONF_END_DATE] = str(end)[:10]
-        return dose
+        """A dose record from form input (shared with the panel API)."""
+        return dose_from_input(user_input, dt_util.now().date())
 
     @staticmethod
     def _end_before_start(user_input: dict[str, Any]) -> bool:
-        """True if an end date is set and falls before the start date."""
-        anchor = user_input.get(CONF_ANCHOR_DATE)
-        end = user_input.get(CONF_END_DATE)
-        return bool(anchor and end and str(end)[:10] < str(anchor)[:10])
+        return end_before_start(user_input)
 
     def _dose_schema(self, d: dict[str, Any], allow_multi: bool = False) -> vol.Schema:
         """The add/edit dose form, pre-filled from dose d (empty d = defaults).
@@ -1204,18 +1124,8 @@ class MedicationReminderOptionsFlow(config_entries.OptionsFlow):
 
     @staticmethod
     def _supply_record(med: str, user_input: dict[str, Any]) -> dict[str, Any]:
-        """A supply record from form input, keyed by medication."""
-        return {
-            CONF_SUPPLY_MED: med,
-            CONF_SUPPLY_UNITS: int(user_input[CONF_SUPPLY_UNITS]),
-            CONF_SUPPLY_UNIT: str(user_input.get(CONF_SUPPLY_UNIT, "") or "").strip(),
-            CONF_SUPPLY_PER_DOSE: float(user_input[CONF_SUPPLY_PER_DOSE]),
-            CONF_SUPPLY_THRESHOLD: int(user_input[CONF_SUPPLY_THRESHOLD]),
-            CONF_SUPPLY_REFILL_TO: int(user_input[CONF_SUPPLY_REFILL_TO]),
-            CONF_SUPPLY_REFILL_ADD: bool(user_input.get(CONF_SUPPLY_REFILL_ADD, False)),
-            CONF_SUPPLY_COST: float(user_input.get(CONF_SUPPLY_COST, 0) or 0),
-            CONF_SUPPLY_REFILLS: int(user_input.get(CONF_SUPPLY_REFILLS, 0) or 0),
-        }
+        """A supply record from form input (shared with the panel API)."""
+        return supply_record(med, user_input)
 
     def _save_supply(
         self, med: str, record: dict[str, Any]
@@ -1406,17 +1316,8 @@ class MedicationReminderOptionsFlow(config_entries.OptionsFlow):
 
     @staticmethod
     def _medication_record(name: str, user_input: dict[str, Any]) -> dict[str, Any]:
-        """A medication-detail record from form input, keyed by name."""
-        return {
-            CONF_MED_NAME: name,
-            CONF_MED_FULL_NAME: str(user_input.get(CONF_MED_FULL_NAME, "")).strip(),
-            CONF_MED_STRENGTH: str(user_input.get(CONF_MED_STRENGTH, "")).strip(),
-            CONF_MED_BRAND: str(user_input.get(CONF_MED_BRAND, "")).strip(),
-            CONF_MED_PRESCRIBED_FOR: str(
-                user_input.get(CONF_MED_PRESCRIBED_FOR, "")
-            ).strip(),
-            CONF_MED_DOSAGE: str(user_input.get(CONF_MED_DOSAGE, "")).strip(),
-        }
+        """A medication-detail record from form input (shared with the panel API)."""
+        return medication_record(name, user_input)
 
     def _save_medication(
         self, name: str, record: dict[str, Any]

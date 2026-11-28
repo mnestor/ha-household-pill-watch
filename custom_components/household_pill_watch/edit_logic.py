@@ -1,0 +1,192 @@
+"""Shared validation for doses, supplies and medication details.
+
+Used by the "add patient" settings screens and by the panel's websocket API,
+so both build exactly the same records. No Home Assistant imports.
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import date
+from typing import Any
+
+from homeassistant.util import slugify
+
+from .const import (
+    CONF_ANCHOR_DATE,
+    CONF_ASK_UNITS,
+    CONF_CYCLE_OFF,
+    CONF_CYCLE_ON,
+    CONF_DAYS,
+    CONF_DOSE_UNITS,
+    CONF_END_DATE,
+    CONF_INTERVAL_DAYS,
+    CONF_MAX_PER_DAY,
+    CONF_MED_BRAND,
+    CONF_MED_DOSAGE,
+    CONF_MED_FULL_NAME,
+    CONF_MED_NAME,
+    CONF_MED_PRESCRIBED_FOR,
+    CONF_MED_STRENGTH,
+    CONF_MEDS,
+    CONF_MIN_INTERVAL_HOURS,
+    CONF_MONTH_DAYS,
+    CONF_RELATIVE_COUNT,
+    CONF_RELATIVE_OFFSET_HOURS,
+    CONF_SCHEDULE_TYPE,
+    CONF_SUPPLY_COST,
+    CONF_SUPPLY_MED,
+    CONF_SUPPLY_PER_DOSE,
+    CONF_SUPPLY_REFILL_ADD,
+    CONF_SUPPLY_REFILL_TO,
+    CONF_SUPPLY_REFILLS,
+    CONF_SUPPLY_THRESHOLD,
+    CONF_SUPPLY_UNIT,
+    CONF_SUPPLY_UNITS,
+    CONF_TIME,
+    DEFAULT_CYCLE_OFF,
+    DEFAULT_CYCLE_ON,
+    DEFAULT_DAYS,
+    DEFAULT_INTERVAL_DAYS,
+    DEFAULT_MAX_PER_DAY,
+    DEFAULT_MIN_INTERVAL_HOURS,
+    DEFAULT_MONTH_DAYS,
+    DEFAULT_RELATIVE_COUNT,
+    DEFAULT_RELATIVE_OFFSET_HOURS,
+    DEFAULT_SCHEDULE_TYPE,
+    SCHEDULE_CYCLE,
+    SCHEDULE_INTERVAL,
+    SCHEDULE_MONTHLY,
+    SCHEDULE_PRN,
+    SCHEDULE_RELATIVE,
+)
+
+_TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$")
+
+
+def dose_from_input(user_input: dict[str, Any], today: date) -> dict[str, Any]:
+    """A dose record from form input. Fields for other schedule types are
+    ignored; interval and cycle doses start today when no start date is given."""
+    stype = user_input.get(CONF_SCHEDULE_TYPE, DEFAULT_SCHEDULE_TYPE)
+    dose: dict[str, Any] = {
+        CONF_TIME: str(user_input[CONF_TIME])[:5],
+        CONF_MEDS: user_input[CONF_MEDS],
+        CONF_SCHEDULE_TYPE: stype,
+        CONF_DOSE_UNITS: float(user_input.get(CONF_DOSE_UNITS, 0) or 0),
+        CONF_ASK_UNITS: bool(user_input.get(CONF_ASK_UNITS, False)),
+    }
+    if stype == SCHEDULE_INTERVAL:
+        dose[CONF_INTERVAL_DAYS] = int(
+            user_input.get(CONF_INTERVAL_DAYS, DEFAULT_INTERVAL_DAYS)
+        )
+        dose[CONF_DAYS] = list(DEFAULT_DAYS)
+    elif stype == SCHEDULE_CYCLE:
+        dose[CONF_CYCLE_ON] = int(user_input.get(CONF_CYCLE_ON, DEFAULT_CYCLE_ON))
+        dose[CONF_CYCLE_OFF] = int(user_input.get(CONF_CYCLE_OFF, DEFAULT_CYCLE_OFF))
+        dose[CONF_DAYS] = list(DEFAULT_DAYS)
+    elif stype == SCHEDULE_MONTHLY:
+        dose[CONF_MONTH_DAYS] = [
+            int(d) for d in (user_input.get(CONF_MONTH_DAYS) or DEFAULT_MONTH_DAYS)
+        ]
+        dose[CONF_DAYS] = list(DEFAULT_DAYS)
+    elif stype == SCHEDULE_RELATIVE:
+        # N doses a day, the first at the chosen time, each later one timed from
+        # when the previous was taken. Legs share the chain's amount.
+        dose[CONF_RELATIVE_COUNT] = int(
+            user_input.get(CONF_RELATIVE_COUNT, DEFAULT_RELATIVE_COUNT)
+        )
+        dose[CONF_RELATIVE_OFFSET_HOURS] = float(
+            user_input.get(CONF_RELATIVE_OFFSET_HOURS, DEFAULT_RELATIVE_OFFSET_HOURS)
+        )
+        dose[CONF_DAYS] = user_input.get(CONF_DAYS) or list(DEFAULT_DAYS)
+        dose[CONF_ASK_UNITS] = False
+    elif stype == SCHEDULE_PRN:
+        # As needed: no schedule; the over-dose guard applies.
+        dose[CONF_DAYS] = list(DEFAULT_DAYS)
+        dose[CONF_MIN_INTERVAL_HOURS] = float(
+            user_input.get(CONF_MIN_INTERVAL_HOURS, DEFAULT_MIN_INTERVAL_HOURS)
+        )
+        dose[CONF_MAX_PER_DAY] = int(
+            user_input.get(CONF_MAX_PER_DAY, DEFAULT_MAX_PER_DAY)
+        )
+    else:
+        dose[CONF_DAYS] = user_input.get(CONF_DAYS) or list(DEFAULT_DAYS)
+    if stype in (SCHEDULE_INTERVAL, SCHEDULE_CYCLE):
+        dose[CONF_ANCHOR_DATE] = str(
+            user_input.get(CONF_ANCHOR_DATE) or today.isoformat()
+        )[:10]
+    elif stype != SCHEDULE_PRN:
+        anchor = user_input.get(CONF_ANCHOR_DATE)
+        if anchor:
+            dose[CONF_ANCHOR_DATE] = str(anchor)[:10]
+    if stype != SCHEDULE_PRN:
+        end = user_input.get(CONF_END_DATE)
+        if end:
+            dose[CONF_END_DATE] = str(end)[:10]
+    return dose
+
+
+def end_before_start(user_input: dict[str, Any]) -> bool:
+    """True if an end date is set and falls before the start date."""
+    anchor = user_input.get(CONF_ANCHOR_DATE)
+    end = user_input.get(CONF_END_DATE)
+    return bool(anchor and end and str(end)[:10] < str(anchor)[:10])
+
+
+def dose_errors(user_input: dict[str, Any]) -> dict[str, str]:
+    """Field -> error key for a dose form (empty when valid)."""
+    errors: dict[str, str] = {}
+    if not _TIME.match(str(user_input.get(CONF_TIME, "")).strip()):
+        errors[CONF_TIME] = "invalid_time"
+    if not str(user_input.get(CONF_MEDS, "")).strip():
+        errors[CONF_MEDS] = "required"
+    if end_before_start(user_input):
+        errors[CONF_END_DATE] = "end_before_start"
+    return errors
+
+
+def dose_key(dose: dict[str, Any]) -> str:
+    """Time + medications: what a dose's entities are keyed by."""
+    return slugify(
+        str(dose.get(CONF_TIME, ""))[:5] + "_" + str(dose.get(CONF_MEDS, ""))
+    )
+
+
+def dose_key_exists(
+    doses: list[dict[str, Any]], dose: dict[str, Any], skip_index: int | None = None
+) -> bool:
+    """Whether another dose already has this time + medications (they would
+    collide on the same entities). skip_index ignores the dose being edited."""
+    target = dose_key(dose)
+    return any(i != skip_index and dose_key(d) == target for i, d in enumerate(doses))
+
+
+def supply_record(med: str, user_input: dict[str, Any]) -> dict[str, Any]:
+    """A supply record from form input, keyed by medication."""
+    return {
+        CONF_SUPPLY_MED: med,
+        CONF_SUPPLY_UNITS: int(float(user_input[CONF_SUPPLY_UNITS])),
+        CONF_SUPPLY_UNIT: str(user_input.get(CONF_SUPPLY_UNIT, "") or "").strip(),
+        CONF_SUPPLY_PER_DOSE: float(user_input[CONF_SUPPLY_PER_DOSE]),
+        CONF_SUPPLY_THRESHOLD: int(float(user_input[CONF_SUPPLY_THRESHOLD])),
+        CONF_SUPPLY_REFILL_TO: int(float(user_input[CONF_SUPPLY_REFILL_TO])),
+        CONF_SUPPLY_REFILL_ADD: bool(user_input.get(CONF_SUPPLY_REFILL_ADD, False)),
+        CONF_SUPPLY_COST: float(user_input.get(CONF_SUPPLY_COST, 0) or 0),
+        CONF_SUPPLY_REFILLS: int(float(user_input.get(CONF_SUPPLY_REFILLS, 0) or 0)),
+    }
+
+
+def medication_record(name: str, user_input: dict[str, Any]) -> dict[str, Any]:
+    """A medication-detail record from form input, keyed by name."""
+
+    def text(key: str) -> str:
+        return str(user_input.get(key, "") or "").strip()
+
+    return {
+        CONF_MED_NAME: name,
+        CONF_MED_FULL_NAME: text(CONF_MED_FULL_NAME),
+        CONF_MED_STRENGTH: text(CONF_MED_STRENGTH),
+        CONF_MED_BRAND: text(CONF_MED_BRAND),
+        CONF_MED_PRESCRIBED_FOR: text(CONF_MED_PRESCRIBED_FOR),
+        CONF_MED_DOSAGE: text(CONF_MED_DOSAGE),
+    }
