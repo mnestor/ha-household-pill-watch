@@ -645,3 +645,29 @@ def test_amount_per_medication_comes_from_the_dose_then_the_group():
     assert med_amount({"Milk Thistle": 2.0}, "milk thistle") == 2.0
     assert med_amount({"Milk Thistle": 2.0}, "NAC") is None
     assert med_amount(None, "NAC") is None
+
+
+def test_next_due_in_days():
+    nxt = const.next_due_in_days
+    sat = date(2026, 11, 28)
+    weekdays = {
+        "schedule_type": "weekdays",
+        "days": ["mon", "tue", "wed", "thu", "fri"],
+    }
+    daily = {
+        "schedule_type": "weekdays",
+        "days": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+    }
+    # A weekday dose seen on a Saturday is next due on Monday.
+    assert nxt(weekdays, sat, handled_today=False) == 2
+    # Due today and still open: today. Taken or skipped today: tomorrow.
+    assert nxt(daily, sat, handled_today=False) == 0
+    assert nxt(daily, sat, handled_today=True) == 1
+    # Every six days from an anchor: today, then six days on.
+    six = {"schedule_type": "interval", "interval_days": 6, "anchor_date": "2026-11-28"}
+    assert nxt(six, sat, handled_today=False) == 0
+    assert nxt(six, sat, handled_today=True) == 6
+    # A course that has ended is never due again; as-needed never is.
+    ended = {**daily, "end_date": "2026-11-27"}
+    assert nxt(ended, sat, handled_today=False) is None
+    assert nxt({"schedule_type": "prn"}, sat, handled_today=False) is None

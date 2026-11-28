@@ -44,6 +44,7 @@ export const ENTITIES = {
   dose_switches: ["switch.sonia_8_00_am_vitamin_d"],
   supplies: { vitamin_d: "number.sonia_vitamin_d_supply" },
   pause_switches: {} as Record<string, string>,
+  by_dose: {} as Record<string, string>,
 };
 
 export const PATIENT = {

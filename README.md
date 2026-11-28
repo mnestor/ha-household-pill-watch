@@ -123,7 +123,7 @@ and dashboards.
 
 | Entity | What it is |
 |---|---|
-| `switch.<name>_<time>_<medications>` | One per dose, named when the dose is created; it stays the same entity if the dose's time or medications change later. On means taken today. Attributes include `scheduled_at`, `deadline_at`, `missed`, `skipped_today`, `skipped`, `medications`, `amounts`. |
+| `switch.<name>_<time>_<medications>` | One per dose, named when the dose is created; it stays the same entity if the dose's time or medications change later. On means taken today. Attributes include `scheduled_at`, `deadline_at`, `missed`, `next_due_date`, `skipped_today`, `skipped`, `medications`, `amounts`. |
 | `switch.<name>_skip_next_dose` | Skip the next dose that is not yet due. |
 | `number.<name>_<medication>_supply` | The count on hand, with `est_runout_date`, `last_refill` and `low`. |
 | `button.<name>_<medication>_refill` | Refill with a full supply. |

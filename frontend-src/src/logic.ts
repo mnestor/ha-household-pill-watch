@@ -260,3 +260,15 @@ export function statusCounts(states: any[], now: number): Record<string, number>
   }
   return counts;
 }
+
+/** The day a dose is next due, in words: "today", "tomorrow", the weekday
+ * when it is within the week, else a short date. "" when it is not due again. */
+export function dueDay(date: string | null | undefined, days: number | null | undefined, language = "en"): string {
+  if (!date || days === null || days === undefined) return "";
+  if (days === 0) return "today";
+  if (days === 1) return "tomorrow";
+  const day = new Date(`${date}T12:00:00`);
+  return days < 7
+    ? day.toLocaleDateString(language, { weekday: "long" })
+    : day.toLocaleDateString(language, { weekday: "short", month: "short", day: "numeric" });
+}

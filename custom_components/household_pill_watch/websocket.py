@@ -191,6 +191,8 @@ def _entities(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
     roles.update(
         {
             "dose_switches": sorted(dose_switches),
+            # dose id -> its switch (a chain's first occurrence is "<id>_r0")
+            "by_dose": by_rest,
             # as-needed dose switch -> its log button and counters
             "as_needed": {
                 by_rest[rest]: roles

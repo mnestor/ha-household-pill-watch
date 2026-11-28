@@ -16,6 +16,7 @@ import {
   doseMedications,
   doseStatus,
   doseToForm,
+  dueDay,
   expandMeds,
   fillAmounts,
   isGroup,
@@ -1100,6 +1101,21 @@ export class HouseholdPillWatchPanel extends LitElement {
     </div>`;
   }
 
+  /** When a dose is next due, from its switch: "Next: Monday, 8:00 AM". */
+  private nextDue(dose: any, time: string) {
+    const ids = this.detail.entities?.by_dose || {};
+    const state = this.st(ids[dose.id] ?? ids[`${dose.id}_r0`]);
+    if (!state) return nothing;
+    const a = state.attributes;
+    const day = dueDay(a.next_due_date, a.next_due_in_days, this.hass.language);
+    const status = doseStatus(state, Date.now()).key;
+    const text = a.paused ? "Paused"
+      : !day ? "Not due again"
+      : a.next_due_in_days > 0 || status === "upcoming" ? `Next: ${day}, ${time}`
+      : status === "missed" ? "Missed today" : "Due now";
+    return html`<span class="meta" data-next>${text}</span>`;
+  }
+
   private renderSchedule() {
     const d = this.detail;
     const adding = this.isEditing("dose", null);
@@ -1122,7 +1138,8 @@ export class HouseholdPillWatchPanel extends LitElement {
                 <span class="time">${time}</span>
                 <span class="name">${dose.meds}
                   ${inside ? html`<span class="meta">${inside}</span>` : nothing}
-                  <span class="meta">${scheduleText(dose)}${dose.end_date ? ` until ${dose.end_date}` : ""}</span></span>
+                  <span class="meta">${scheduleText(dose)}${dose.end_date ? ` until ${dose.end_date}` : ""}</span>
+                  ${this.nextDue(dose, time)}</span>
               </div>
               ${open
                 ? nothing

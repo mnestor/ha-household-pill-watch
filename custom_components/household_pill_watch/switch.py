@@ -36,6 +36,7 @@ from .skip_next import SkipNextSwitch
 from .patient_clock import resolve_scheduled_at
 from .pet_runtime import entity_boarded
 from .const import (
+    next_due_in_days,
     CONF_DOSE_CREATED,
     device_info,
     CONF_ANCHOR_DATE,
@@ -419,6 +420,27 @@ class MedicationDoseSwitch(SwitchEntity, RestoreEntity):
         """Whether this dose is due today, honouring its schedule type."""
         return is_due(self._schedule_attrs(), entity_now(self).date())
 
+    def _next_due(self) -> dict[str, Any]:
+        """When this dose is next due, for the Schedule tab: today while it
+        is still open, else the next day its schedule lands on. Nothing while
+        it is paused."""
+        today = med_day(entity_now(self), self._reset_time)
+        ahead = (
+            None
+            if self._effective_paused()
+            else next_due_in_days(
+                self._schedule_attrs(),
+                today,
+                handled_today=bool(self._attr_is_on or self._skipped_today),
+            )
+        )
+        return {
+            "next_due_in_days": ahead,
+            "next_due_date": (
+                None if ahead is None else (today + timedelta(days=ahead)).isoformat()
+            ),
+        }
+
     def _scheduled_at(self) -> str | None:
         """Today's dose moment as ISO (see _scheduled_dt)."""
         when = self._scheduled_dt()
@@ -590,6 +612,7 @@ class MedicationDoseSwitch(SwitchEntity, RestoreEntity):
             "relative_offset_hours": self._offset_hours,
             "due_at": self._relative_due_at(),
             "scheduled_today": self._scheduled_today(),
+            **self._next_due(),
             # Fork: today's dose as an exact moment in the patient's zone; see
             # _scheduled_at(). `scheduled_frozen` is the day it froze on (once due).
             "scheduled_at": self._scheduled_at(),

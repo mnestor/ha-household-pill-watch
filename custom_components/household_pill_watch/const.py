@@ -678,6 +678,28 @@ def med_day(now, reset_time):
     return now.date()
 
 
+def next_due_in_days(data, today, handled_today, limit=366):
+    """How many days from `today` until this dose is next due.
+
+    0 when it is due today and still open (not taken, not skipped); otherwise
+    the first later day its schedule lands on. None for an as-needed dose, a
+    course that has ended, or nothing within `limit` days. `data` is shaped as
+    for is_due(); `today` is the medication day.
+    """
+    if (data.get(CONF_SCHEDULE_TYPE) or "") == SCHEDULE_PRN:
+        return None
+    end = str(data.get(CONF_END_DATE) or "")[:10]
+    for ahead in range(0, limit + 1):
+        day = today + timedelta(days=ahead)
+        if end and day.isoformat() > end:
+            return None
+        if ahead == 0 and handled_today:
+            continue
+        if is_due(data, day):
+            return ahead
+    return None
+
+
 def doses_per_week(data):
     """Average times per week a dose fires, for the run-out estimate."""
     stype = data.get(CONF_SCHEDULE_TYPE) or SCHEDULE_WEEKDAYS

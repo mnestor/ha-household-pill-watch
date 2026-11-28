@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.1
+
+- The Schedule tab says when each dose is next due: "Next: today, 8:00 PM", "Next: tomorrow, 9:00 AM", "Next: Monday, 8:00 AM" for a weekday dose seen at the weekend, a short date when it is more than a week away, and "Due now", "Missed today", "Paused" or "Not due again" where those apply. Dose switches expose `next_due_date` and `next_due_in_days`.
+
 ## 0.15.0
 
 - Fixed: any save in the panel, or a restart, made a due dose remind again at once and repeated "Missed". What has been sent for each dose, and the recent reminders, are now remembered across reloads and restarts.

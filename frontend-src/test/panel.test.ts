@@ -458,6 +458,41 @@ describe("Pill Watch panel: schedule, supplies, medications", () => {
     expect(el.editing).to.deep.equal({ kind: "dose", key: 1 });
   });
 
+  it("says on the Schedule when each dose is next due", async () => {
+    const states = sonaStates();
+    const add = (id: string, attributes: any, state = "off") => {
+      states[id] = { entity_id: id, state, attributes: { medications: "x", time_format: "12h", ...attributes } };
+    };
+    add("switch.a", { next_due_in_days: 2, next_due_date: "2026-11-30" }); // a weekday dose, seen on Saturday
+    add("switch.b", { next_due_in_days: 1, next_due_date: "2026-11-29" }, "on"); // taken today
+    add("switch.c", { next_due_in_days: 0, next_due_date: "2026-11-28", scheduled_at: "2099-11-28T20:00:00-05:00" });
+    add("switch.d", { next_due_in_days: 0, next_due_date: "2026-11-28", scheduled_at: "2020-11-28T07:00:00-05:00" });
+    add("switch.e", { next_due_in_days: 9, next_due_date: "2026-12-07" });
+    add("switch.f", { next_due_in_days: null, next_due_date: null, paused: true });
+    add("switch.g", { next_due_in_days: null, next_due_date: null });
+    add("switch.h", { next_due_in_days: 0, next_due_date: "2026-11-28", missed: true,
+      scheduled_at: "2020-11-28T06:00:00-05:00" });
+    const dose = (id: string, time: string) => ({ id, time, meds: id.toUpperCase(), schedule_type: "weekdays", days: ["mon"] });
+    const detail = { ...DETAIL,
+      doses: [dose("a", "08:00"), dose("b", "09:00"), dose("c", "20:00"), dose("d", "07:00"), dose("e", "10:00"),
+        dose("f", "11:00"), dose("g", "12:00"), dose("h", "06:00")],
+      entities: { ...DETAIL.entities,
+        by_dose: Object.fromEntries("abcdefgh".split("").map((k) => [k, `switch.${k}`])) } };
+    const { el } = await one({}, states, undefined, detail);
+    await goto(el, "schedule");
+    const lines = [...el.shadowRoot.querySelectorAll("[data-next]")].map((n: any) => n.textContent.replace(/\s+/g, " ").trim());
+    expect(lines).to.deep.equal([
+      "Missed today",                // h, 6:00 AM, past its window
+      "Due now",                     // d, 7:00 AM, past its time and not taken
+      "Next: Monday, 8:00 AM",       // a
+      "Next: tomorrow, 9:00 AM",     // b
+      "Next: Mon, Dec 7, 10:00 AM",  // e, more than a week away
+      "Paused",                      // f
+      "Not due again",               // g, its course has ended
+      "Next: today, 8:00 PM",        // c
+    ]);
+  });
+
   it("keeps Delete out of the row: only inside the editor, and it asks first", async () => {
     let removed: any;
     const { el } = await one({ [`${API}/dose/remove`]: (m: any) => { removed = m; return {}; } });
