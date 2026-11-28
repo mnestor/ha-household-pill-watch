@@ -49,6 +49,8 @@ from .const import (
     CONF_CRITICAL,
     CONF_DELIVERY,
     CONF_TRAVEL_MILES,
+    CONF_WATCH_DEVICE,
+    WRIST_ASSISTANT,
     DEFAULT_ALERT_ZONES,
     DEFAULT_CRITICAL,
     DEFAULT_TRAVEL_MILES,
@@ -508,6 +510,10 @@ class MedicationReminderOptionsFlow(config_entries.OptionsFlow):
             options[CONF_TRAVEL_MILES] = int(
                 user_input.get(CONF_TRAVEL_MILES, DEFAULT_TRAVEL_MILES)
             )
+            if user_input.get(CONF_WATCH_DEVICE):
+                options[CONF_WATCH_DEVICE] = user_input[CONF_WATCH_DEVICE]
+            else:
+                options.pop(CONF_WATCH_DEVICE, None)
             return self.async_create_entry(title="", data=options)
         schema = vol.Schema(
             {
@@ -543,6 +549,19 @@ class MedicationReminderOptionsFlow(config_entries.OptionsFlow):
                 ),
             }
         )
+        if self.hass.config_entries.async_entries(WRIST_ASSISTANT):
+            # Optional: offered only when Wrist Assistant is installed.
+            watch = opts.get(CONF_WATCH_DEVICE)
+            schema = schema.extend(
+                {
+                    vol.Optional(
+                        CONF_WATCH_DEVICE,
+                        description={"suggested_value": watch} if watch else None,
+                    ): selector.DeviceSelector(
+                        selector.DeviceSelectorConfig(integration=WRIST_ASSISTANT)
+                    )
+                }
+            )
         return self.async_show_form(step_id="alerts", data_schema=schema)
 
     async def async_step_link(

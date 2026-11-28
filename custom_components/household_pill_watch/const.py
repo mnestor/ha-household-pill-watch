@@ -54,6 +54,13 @@ DEFAULT_CRITICAL = True
 CONF_TRAVEL_MILES = "travel_miles"
 DEFAULT_TRAVEL_MILES = 75
 DEFAULT_PLACE_RADIUS_M = 150
+# Watch delivery (step 5): a Wrist Assistant Apple Watch device. Optional: the
+# integration never requires Wrist Assistant.
+CONF_WATCH_DEVICE = "watch_device"
+TARGET_PHONE = "phone"
+TARGET_WATCH = "watch"
+TARGET_BOTH = "both"
+WRIST_ASSISTANT = "wrist_assistant"
 CONF_RESET_TIME = "reset_time"
 CONF_NAG_MINUTES = "nag_minutes"
 CONF_NAG_INTERVAL = "nag_interval"

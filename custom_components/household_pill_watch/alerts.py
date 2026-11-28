@@ -22,6 +22,7 @@ from homeassistant.components.sensor import SensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, HomeAssistant, State, callback
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.event import (
     async_track_state_change_event,
@@ -50,6 +51,7 @@ from .const import (
     CONF_PERSON,
     CONF_PHONE_DEVICE,
     CONF_TRAVEL_MILES,
+    CONF_WATCH_DEVICE,
     DEFAULT_ALERT_ZONES,
     DEFAULT_PLACE_RADIUS_M,
     DEFAULT_TRAVEL_MILES,
@@ -60,6 +62,10 @@ from .const import (
     DELIVERY_OFF,
     DOMAIN,
     SERVICE_SKIP_TODAY,
+    TARGET_BOTH,
+    TARGET_PHONE,
+    TARGET_WATCH,
+    WRIST_ASSISTANT,
 )
 
 DATA_ALERTS = f"{DOMAIN}_alerts"
@@ -94,6 +100,8 @@ class PatientAlerts:
             opts.get(CONF_TRAVEL_MILES, DEFAULT_TRAVEL_MILES)
         )
         self.places: list[dict[str, Any]] = []
+        self.watch: str | None = opts.get(CONF_WATCH_DEVICE)
+        self.target: str = TARGET_PHONE  # set by the Alert-to select
         self._store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.places")
         self._last_zone: tuple[str, float, float] | None = None
         self._home_since: datetime | None = None
@@ -338,12 +346,104 @@ class PatientAlerts:
         )
         if self.sensor is not None and self.sensor.hass is not None:
             self.sensor.async_write_ha_state()
-        if self.delivery == DELIVERY_LIVE and self.notify:
+        if self.delivery == DELIVERY_LIVE:
+            self._send(kind, dose, zone)
+
+    def target_options(self) -> list[str]:
+        """Alert-to choices: Watch / Both only once a watch is configured."""
+        if self.watch:
+            return [TARGET_PHONE, TARGET_WATCH, TARGET_BOTH]
+        return [TARGET_PHONE]
+
+    def _watch_ready(self) -> bool:
+        return bool(self.watch) and self.hass.services.has_service(
+            WRIST_ASSISTANT, "send_notification"
+        )
+
+    @callback
+    def _send(self, kind: Kind, dose: State, zone: str | None) -> None:
+        wants_watch = self.target in (TARGET_WATCH, TARGET_BOTH)
+        to_watch = wants_watch and self._watch_ready()
+        to_phone = self.target in (TARGET_PHONE, TARGET_BOTH) or (
+            wants_watch and not to_watch
+        )
+        issue = f"watch_unavailable_{self.entry.entry_id}"
+        if wants_watch and not to_watch:
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                issue,
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key="watch_unavailable",
+                translation_placeholders={"patient": self.patient},
+            )
+        elif to_watch:
+            ir.async_delete_issue(self.hass, DOMAIN, issue)
+        if to_phone and self.notify:
             self.hass.async_create_task(
                 self.hass.services.async_call(
                     "notify", self.notify, self._message(kind, dose, zone)
                 )
             )
+        if to_watch:
+            payload = self._watch_message(kind, dose, zone)
+            if payload is not None:
+                self.hass.async_create_task(
+                    self.hass.services.async_call(
+                        WRIST_ASSISTANT, "send_notification", payload
+                    )
+                )
+
+    def _entity_by_unique_id(self, domain: str, unique_id: str) -> str | None:
+        return er.async_get(self.hass).async_get_entity_id(domain, DOMAIN, unique_id)
+
+    def _watch_message(
+        self, kind: Kind, dose: State, zone: str | None
+    ) -> dict[str, Any] | None:
+        """Wrist Assistant payload. Its buttons act on entities: Taken presses
+        the dose switch (off -> on marks it given), Skip the dose's Skip button,
+        Remind me here the patient's Remind-me-here button. Always targeted at
+        the configured watch, since no target means every paired watch."""
+        if kind is Kind.CLEAR:
+            return None  # the watch has no clear; Taken/Skip already dismiss it
+        phone = self._message(kind, dose, zone)
+        reg_entry = er.async_get(self.hass).async_get(dose.entity_id)
+        actions: list[dict[str, Any]] = []
+        if kind in (Kind.NAG, Kind.NOTICE, Kind.TRAVEL):
+            actions.append(
+                {"entity_id": dose.entity_id, "label": "Taken", "icon": "checkmark"}
+            )
+            if reg_entry is not None:
+                base = str(reg_entry.unique_id).removeprefix(f"{self.entry.entry_id}_")
+                skip = self._entity_by_unique_id(
+                    "button", f"{self.entry.entry_id}_skiptoday_{base}"
+                )
+                if skip:
+                    actions.append(
+                        {"entity_id": skip, "label": "Skip", "icon": "forward.end"}
+                    )
+        if kind is Kind.TRAVEL:
+            here = self._entity_by_unique_id(
+                "button", f"{self.entry.entry_id}_remind_me_here"
+            )
+            if here:
+                actions.append(
+                    {"entity_id": here, "label": "Remind me here", "icon": "mappin"}
+                )
+        priority = "active" if kind is Kind.NOTICE else "time-sensitive"
+        payload: dict[str, Any] = {
+            "title": phone["title"],
+            "message": phone["message"],
+            "target": self.watch,
+            "tag": f"hpw_{dose.entity_id}",
+            "group": DOMAIN,
+            "priority": priority,
+            "sound": "default",
+        }
+        if actions:
+            payload["actions"] = actions
+        return payload
 
     def _message(self, kind: Kind, dose: State, zone: str | None) -> dict[str, Any]:
         tag = f"hpw_{dose.entity_id}"

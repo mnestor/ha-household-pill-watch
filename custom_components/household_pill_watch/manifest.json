@@ -1,6 +1,9 @@
 {
   "domain": "household_pill_watch",
   "name": "Household Pill Watch",
+  "after_dependencies": [
+    "wrist_assistant"
+  ],
   "codeowners": [
     "@mnestor"
   ],
@@ -9,5 +12,5 @@
   "integration_type": "service",
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/mnestor/ha-household-pill-watch/issues",
-  "version": "0.3.0"
+  "version": "0.4.0"
 }

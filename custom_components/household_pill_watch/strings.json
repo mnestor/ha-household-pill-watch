@@ -3,6 +3,10 @@
     "supply_no_matching_dose": {
       "title": "Tracked supply has no matching dose",
       "description": "The supply \"{medication}\" for {patient} does not match the medications in any dose, so it will never decrement. Check the spelling in Configure (it must match a dose's medication exactly), or remove the supply."
+    },
+    "watch_unavailable": {
+      "title": "Watch alerts unavailable for {patient}",
+      "description": "{patient}'s alerts are set to the watch, but Wrist Assistant is not available, so they are going to the phone instead. Reinstall or reload Wrist Assistant, or set Alert to back to Phone."
     }
   },
   "config": {
@@ -288,7 +292,8 @@
           "alert_zones": "Alert zones",
           "delivery": "Delivery",
           "critical": "Critical alerts",
-          "travel_miles": "Travel distance (ask \"travelling?\" beyond this)"
+          "travel_miles": "Travel distance (ask \"travelling?\" beyond this)",
+          "watch_device": "Watch (Wrist Assistant, optional)"
         }
       }
     }
@@ -299,6 +304,18 @@
         "off": "Off",
         "shadow": "Shadow (record only, send nothing)",
         "live": "Live (send to the phone)"
+      }
+    }
+  },
+  "entity": {
+    "select": {
+      "alert_to": {
+        "name": "Alert to",
+        "state": {
+          "phone": "Phone",
+          "watch": "Watch",
+          "both": "Phone and watch"
+        }
       }
     }
   }

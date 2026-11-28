@@ -110,6 +110,12 @@ def load_entities(*platforms):
     module("homeassistant.helpers.config_validation")
     module("homeassistant.helpers.entity_registry")
     module(
+        "homeassistant.helpers.issue_registry",
+        IssueSeverity=SimpleNamespace(WARNING="warning"),
+        async_create_issue=lambda *args, **kwargs: None,
+        async_delete_issue=lambda *args, **kwargs: None,
+    )
+    module(
         "homeassistant.helpers.event",
         async_call_later=_register,
         async_track_time_change=_register,
