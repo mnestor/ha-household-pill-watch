@@ -54,7 +54,8 @@
           "supplies": "Supplies",
           "med_details": "Medication details",
           "settings": "Reminder settings",
-          "link": "Person and phone"
+          "link": "Person and phone",
+          "alerts": "Alerts"
         }
       },
       "doses": {
@@ -279,6 +280,24 @@
         "data": {
           "phone_device": "Phone"
         }
+      },
+      "alerts": {
+        "title": "Alerts",
+        "description": "Inside an alert zone a due dose is nagged until taken (critical alerts break through silent mode). Outside, you get one notice and the nag starts when you arrive. Shadow records what would be sent without sending anything.",
+        "data": {
+          "alert_zones": "Alert zones",
+          "delivery": "Delivery",
+          "critical": "Critical alerts"
+        }
+      }
+    }
+  },
+  "selector": {
+    "delivery": {
+      "options": {
+        "off": "Off",
+        "shadow": "Shadow (record only, send nothing)",
+        "live": "Live (send to the phone)"
       }
     }
   }

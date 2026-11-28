@@ -126,3 +126,32 @@ async def test_options_link_can_unlink(hass: HomeAssistant) -> None:
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert CONF_PERSON not in entry.options
     assert CONF_PHONE_DEVICE not in entry.options
+
+
+async def test_options_alerts_step_saves_zones_delivery_critical(
+    hass: HomeAssistant,
+) -> None:
+    hass.states.async_set("zone.home", "0", {"friendly_name": "Home"})
+    hass.states.async_set("zone.ocean_tower", "0", {"friendly_name": "Ocean Tower"})
+    entry = MockConfigEntry(
+        domain=DOMAIN, data={"patient": "Mike"}, options={"doses": [], "notify": "x"}
+    )
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "alerts"}
+    )
+    assert result["step_id"] == "alerts"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "alert_zones": ["zone.home", "zone.ocean_tower"],
+            "delivery": "live",
+            "critical": False,
+        },
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options["alert_zones"] == ["zone.home", "zone.ocean_tower"]
+    assert entry.options["delivery"] == "live"
+    assert entry.options["critical"] is False
+    assert entry.options["doses"] == []

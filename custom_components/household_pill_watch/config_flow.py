@@ -45,6 +45,15 @@ from .const import (
     CONF_PATIENT,
     CONF_PERSON,
     CONF_PHONE_DEVICE,
+    CONF_ALERT_ZONES,
+    CONF_CRITICAL,
+    CONF_DELIVERY,
+    DEFAULT_ALERT_ZONES,
+    DEFAULT_CRITICAL,
+    DEFAULT_DELIVERY,
+    DELIVERY_LIVE,
+    DELIVERY_OFF,
+    DELIVERY_SHADOW,
     CONF_PATIENT_TYPE,
     CONF_PAUSE_SWITCHES,
     CONF_PLAN_VIEW,
@@ -472,8 +481,52 @@ class MedicationReminderOptionsFlow(config_entries.OptionsFlow):
         """Top menu, grouped into submenus to keep it short."""
         return self.async_show_menu(
             step_id="init",
-            menu_options=["doses", "supplies", "med_details", "settings", "link"],
+            menu_options=[
+                "doses",
+                "supplies",
+                "med_details",
+                "settings",
+                "link",
+                "alerts",
+            ],
         )
+
+    async def async_step_alerts(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Alert zones, delivery mode (off / shadow / live) and critical alerts."""
+        opts = self._entry.options
+        if user_input is not None:
+            options = dict(opts)
+            options[CONF_ALERT_ZONES] = list(
+                user_input.get(CONF_ALERT_ZONES) or DEFAULT_ALERT_ZONES
+            )
+            options[CONF_DELIVERY] = user_input[CONF_DELIVERY]
+            options[CONF_CRITICAL] = bool(user_input[CONF_CRITICAL])
+            return self.async_create_entry(title="", data=options)
+        schema = vol.Schema(
+            {
+                vol.Required(
+                    CONF_ALERT_ZONES,
+                    default=list(opts.get(CONF_ALERT_ZONES) or DEFAULT_ALERT_ZONES),
+                ): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="zone", multiple=True)
+                ),
+                vol.Required(
+                    CONF_DELIVERY, default=opts.get(CONF_DELIVERY, DEFAULT_DELIVERY)
+                ): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=[DELIVERY_OFF, DELIVERY_SHADOW, DELIVERY_LIVE],
+                        translation_key="delivery",
+                        mode=selector.SelectSelectorMode.LIST,
+                    )
+                ),
+                vol.Required(
+                    CONF_CRITICAL, default=opts.get(CONF_CRITICAL, DEFAULT_CRITICAL)
+                ): bool,
+            }
+        )
+        return self.async_show_form(step_id="alerts", data_schema=schema)
 
     async def async_step_link(
         self, user_input: dict[str, Any] | None = None
