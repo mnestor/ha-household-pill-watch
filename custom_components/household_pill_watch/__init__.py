@@ -29,10 +29,13 @@ from .const import (
     CONF_PHONE_DEVICE,
     CONF_SUPPLIES,
     CONF_SUPPLY_MED,
+    CONF_TRAVELS_WITH,
     DOMAIN,
+    WHEREABOUTS_TRAVELLING,
     meds_contains,
 )
 from .patient_clock import TIME_ZONE_ATTR, PatientClock, pick_geocoded_entity
+from .pet_runtime import DATA_CLOCK_REFRESH, caretaker_phone, get_whereabouts
 
 _LOGGER = logging.getLogger(__name__)
 _CLOCK_STORE_VERSION = 1
@@ -71,6 +74,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if unloaded:
         hass.data.get(DATA_CLOCKS, {}).pop(entry.entry_id, None)
         hass.data.get(DATA_ALERTS, {}).pop(entry.entry_id, None)
+        hass.data.get(DATA_CLOCK_REFRESH, {}).pop(entry.entry_id, None)
     return unloaded
 
 
@@ -87,6 +91,12 @@ async def _async_setup_clock(hass: HomeAssistant, entry: ConfigEntry) -> None:
     unlinked patients and pets behave exactly as upstream.
     """
     device_id = entry.options.get(CONF_PHONE_DEVICE)
+    pet = False
+    if not device_id and entry.options.get(CONF_TRAVELS_WITH):
+        # A pet: its clock follows the "travels with" caretaker's phone, but
+        # only while its whereabouts is Travelling.
+        device_id = caretaker_phone(hass, entry.options[CONF_TRAVELS_WITH])
+        pet = True
     if not device_id:
         return
     store = _clock_store(hass, entry.entry_id)
@@ -106,6 +116,10 @@ async def _async_setup_clock(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
     @callback
     def _apply(state: State | None) -> None:
+        if pet and get_whereabouts(hass, entry.entry_id) != WHEREABOUTS_TRAVELLING:
+            if clock.reset():
+                async_notify_zone_change(hass, entry.entry_id)
+            return
         if state is None:
             return
         before = clock.last_valid
@@ -116,6 +130,9 @@ async def _async_setup_clock(hass: HomeAssistant, entry: ConfigEntry) -> None:
             async_notify_zone_change(hass, entry.entry_id)
 
     _apply(hass.states.get(geocoded))
+    hass.data.setdefault(DATA_CLOCK_REFRESH, {})[entry.entry_id] = lambda: _apply(
+        hass.states.get(geocoded)
+    )
 
     @callback
     def _on_change(event: Event) -> None:

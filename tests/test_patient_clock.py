@@ -450,3 +450,10 @@ def test_frozen_from_another_day_is_ignored():
     )
     assert at == datetime(2026, 11, 28, 8, 0, tzinfo=NY)
     assert frozen is None
+
+
+def test_clock_reset_returns_to_default_zone():
+    clock = patient_clock.PatientClock(NY, last_valid="America/Denver")
+    assert clock.reset() is True
+    assert clock.tz == NY
+    assert clock.reset() is False

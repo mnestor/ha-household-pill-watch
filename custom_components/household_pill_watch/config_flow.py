@@ -51,6 +51,8 @@ from .const import (
     CONF_TRAVEL_MILES,
     CONF_WATCH_DEVICE,
     WRIST_ASSISTANT,
+    CONF_CARETAKERS,
+    CONF_TRAVELS_WITH,
     DEFAULT_ALERT_ZONES,
     DEFAULT_CRITICAL,
     DEFAULT_TRAVEL_MILES,
@@ -492,8 +494,44 @@ class MedicationReminderOptionsFlow(config_entries.OptionsFlow):
                 "settings",
                 "link",
                 "alerts",
+                "pet_care",
             ],
         )
+
+    async def async_step_pet_care(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Pets: who gets the alerts (by presence) and who the pet travels with."""
+        opts = self._entry.options
+        if user_input is not None:
+            options = dict(opts)
+            caretakers = list(user_input.get(CONF_CARETAKERS) or [])
+            if caretakers:
+                options[CONF_CARETAKERS] = caretakers
+            else:
+                options.pop(CONF_CARETAKERS, None)
+            if user_input.get(CONF_TRAVELS_WITH):
+                options[CONF_TRAVELS_WITH] = user_input[CONF_TRAVELS_WITH]
+            else:
+                options.pop(CONF_TRAVELS_WITH, None)
+            return self.async_create_entry(title="", data=options)
+        schema = self.add_suggested_values_to_schema(
+            vol.Schema(
+                {
+                    vol.Optional(CONF_CARETAKERS): selector.EntitySelector(
+                        selector.EntitySelectorConfig(domain="person", multiple=True)
+                    ),
+                    vol.Optional(CONF_TRAVELS_WITH): selector.EntitySelector(
+                        selector.EntitySelectorConfig(domain="person")
+                    ),
+                }
+            ),
+            {
+                CONF_CARETAKERS: opts.get(CONF_CARETAKERS),
+                CONF_TRAVELS_WITH: opts.get(CONF_TRAVELS_WITH),
+            },
+        )
+        return self.async_show_form(step_id="pet_care", data_schema=schema)
 
     async def async_step_alerts(
         self, user_input: dict[str, Any] | None = None

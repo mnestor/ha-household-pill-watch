@@ -151,6 +151,12 @@ class PatientClock:
         )
         return self.time_zone_name != old
 
+    def reset(self) -> bool:
+        """Back to the default zone (a pet returned home). True if it changed."""
+        old = self.time_zone_name
+        self._tz = self._default
+        return self.time_zone_name != old
+
     def now(self, utc_now: datetime | None = None) -> datetime:
         """The patient's current local time."""
         if utc_now is None:

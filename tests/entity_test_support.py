@@ -109,6 +109,7 @@ def load_entities(*platforms):
     module("homeassistant.helpers.entity_platform", AddEntitiesCallback=object)
     module("homeassistant.helpers.config_validation")
     module("homeassistant.helpers.entity_registry")
+    module("homeassistant.helpers.device_registry")
     module(
         "homeassistant.helpers.issue_registry",
         IssueSeverity=SimpleNamespace(WARNING="warning"),

@@ -61,6 +61,13 @@ TARGET_PHONE = "phone"
 TARGET_WATCH = "watch"
 TARGET_BOTH = "both"
 WRIST_ASSISTANT = "wrist_assistant"
+# Pets (step 6): caretakers get a pet's alerts by presence; the pet follows the
+# "travels with" caretaker's phone zone while travelling; boarded pauses it.
+CONF_CARETAKERS = "caretakers"
+CONF_TRAVELS_WITH = "travels_with"
+WHEREABOUTS_HOME = "home"
+WHEREABOUTS_TRAVELLING = "travelling"
+WHEREABOUTS_BOARDED = "boarded"
 CONF_RESET_TIME = "reset_time"
 CONF_NAG_MINUTES = "nag_minutes"
 CONF_NAG_INTERVAL = "nag_interval"

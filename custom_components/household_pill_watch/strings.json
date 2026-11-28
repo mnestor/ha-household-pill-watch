@@ -59,7 +59,8 @@
           "med_details": "Medication details",
           "settings": "Reminder settings",
           "link": "Person and phone",
-          "alerts": "Alerts"
+          "alerts": "Alerts",
+          "pet_care": "Pet care"
         }
       },
       "doses": {
@@ -295,6 +296,14 @@
           "travel_miles": "Travel distance (ask \"travelling?\" beyond this)",
           "watch_device": "Watch (Wrist Assistant, optional)"
         }
+      },
+      "pet_care": {
+        "title": "Pet care",
+        "description": "For a pet: caretakers get its alerts - the nag goes to whoever is in an alert zone, and if nobody is, everyone gets a notice and the first one home gets the nag. The pet follows the time zone of the person it travels with while its Whereabouts is Travelling.",
+        "data": {
+          "caretakers": "Caretakers",
+          "travels_with": "Travels with"
+        }
       }
     }
   },
@@ -315,6 +324,14 @@
           "phone": "Phone",
           "watch": "Watch",
           "both": "Phone and watch"
+        }
+      },
+      "whereabouts": {
+        "name": "Whereabouts",
+        "state": {
+          "home": "Home",
+          "travelling": "Travelling",
+          "boarded": "Boarded"
         }
       }
     }

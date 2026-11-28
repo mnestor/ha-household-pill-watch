@@ -43,6 +43,7 @@ from .alert_logic import (
 )
 from .const import (
     CONF_ALERT_ZONES,
+    CONF_CARETAKERS,
     CONF_CRITICAL,
     CONF_DELIVERY,
     CONF_NAG_INTERVAL,
@@ -65,14 +66,20 @@ from .const import (
     TARGET_BOTH,
     TARGET_PHONE,
     TARGET_WATCH,
+    WHEREABOUTS_BOARDED,
+    WHEREABOUTS_HOME,
+    WHEREABOUTS_TRAVELLING,
     WRIST_ASSISTANT,
 )
+from .pet_runtime import caretaker_phone, get_whereabouts, notify_service_for_device
 
 DATA_ALERTS = f"{DOMAIN}_alerts"
 EVENT_ALERT = f"{DOMAIN}_alert"
 ACTION_TAKEN = "HPW_TAKEN:"
 ACTION_SKIP = "HPW_SKIP:"
 ACTION_HERE = "HPW_HERE:"
+ACTION_PETS_WITH_US = "HPW_PETS_WITH_US:"
+ACTION_PETS_BOARDED = "HPW_PETS_BOARDED:"
 _TICK = timedelta(minutes=1)
 _RECENT = 20
 
@@ -96,6 +103,10 @@ class PatientAlerts:
         self.notify: str = str(opts.get(CONF_NOTIFY) or "").removeprefix("notify.")
         self.person: str | None = opts.get(CONF_PERSON)
         self.phone: str | None = opts.get(CONF_PHONE_DEVICE)
+        # A pet's caretakers (a person-linked patient alerts only themselves).
+        self.caretakers: list[str] = (
+            [] if self.person else list(opts.get(CONF_CARETAKERS) or [])
+        )
         self.travel_miles: float = float(
             opts.get(CONF_TRAVEL_MILES, DEFAULT_TRAVEL_MILES)
         )
@@ -145,6 +156,11 @@ class PatientAlerts:
         tracker = self._phone_tracker_id()
         if tracker:
             watched.append(tracker)
+        for person in self.caretakers:
+            watched.append(person)
+            ctracker = self._tracker_for_device(caretaker_phone(self.hass, person))
+            if ctracker:
+                watched.append(ctracker)
         if watched:
             self._unsubs.append(
                 async_track_state_change_event(
@@ -213,6 +229,27 @@ class PatientAlerts:
             return None
         return distance_miles(float(lat), float(lon), last[1], last[2])
 
+    def _everyone_far(self) -> bool:
+        """A pet at home while every caretaker is beyond the travel distance."""
+        if get_whereabouts(self.hass, self.entry.entry_id) != WHEREABOUTS_HOME:
+            return False
+        home = next((c for c in map(self._zone_coords, self.zones) if c), None)
+        if home is None:
+            return False
+        for person in self.caretakers:
+            tracker = self._tracker_for_device(caretaker_phone(self.hass, person))
+            state = self.hass.states.get(tracker) if tracker else None
+            lat = state.attributes.get("latitude") if state else None
+            lon = state.attributes.get("longitude") if state else None
+            if lat is None or lon is None:
+                return False
+            if (
+                distance_miles(float(lat), float(lon), home[1], home[2])
+                <= self.travel_miles
+            ):
+                return False
+        return True
+
     def last_zone_name(self) -> str:
         last = self._last_zone or next(
             (c for c in map(self._zone_coords, self.zones) if c), None
@@ -222,15 +259,27 @@ class PatientAlerts:
     def travelling(self) -> bool:
         if self.in_zone():
             return False
+        if self.caretakers:
+            return self._everyone_far()
         miles = self.miles_from_last_zone()
         return miles is not None and miles > self.travel_miles
 
     def _in_permanent_zone(self) -> bool:
-        """In one of the alert zones? Unknown counts as yes, so a presence
-        glitch errs toward reminding rather than staying silent."""
-        if not self.person:
-            return True
-        state = self.hass.states.get(self.person)
+        """In one of the alert zones? A pet is "in zone" when any caretaker is;
+        a patient with no person or caretakers always is."""
+        if self.person:
+            return self._person_in_zone(self.person)
+        if self.caretakers:
+            return bool(self.caretakers_in_zone())
+        return True
+
+    def caretakers_in_zone(self) -> list[str]:
+        return [c for c in self.caretakers if self._person_in_zone(c)]
+
+    def _person_in_zone(self, person: str) -> bool:
+        """Unknown presence counts as in zone, so a glitch errs toward
+        reminding rather than staying silent."""
+        state = self.hass.states.get(person)
         if state is None or state.state in ("unknown", "unavailable"):
             return True
         zones = state.attributes.get("in_zones")
@@ -256,10 +305,13 @@ class PatientAlerts:
         return closest_zone(lat, lon, zones) or "home"
 
     def _phone_tracker_id(self) -> str | None:
-        if not self.phone:
+        return self._tracker_for_device(self.phone)
+
+    def _tracker_for_device(self, device_id: str | None) -> str | None:
+        if not device_id:
             return None
         reg = er.async_get(self.hass)
-        for e in er.async_entries_for_device(reg, self.phone):
+        for e in er.async_entries_for_device(reg, device_id):
             if e.domain == "device_tracker":
                 return e.entity_id
         return None
@@ -380,13 +432,13 @@ class PatientAlerts:
             )
         elif to_watch:
             ir.async_delete_issue(self.hass, DOMAIN, issue)
-        if to_phone and self.notify:
-            self.hass.async_create_task(
-                self.hass.services.async_call(
-                    "notify", self.notify, self._message(kind, dose, zone)
+        if to_phone:
+            message = self._message(kind, dose, zone)
+            for service in self._phone_services(kind):
+                self.hass.async_create_task(
+                    self.hass.services.async_call("notify", service, message)
                 )
-            )
-        if to_watch:
+        if to_watch and not self.caretakers:
             payload = self._watch_message(kind, dose, zone)
             if payload is not None:
                 self.hass.async_create_task(
@@ -394,6 +446,21 @@ class PatientAlerts:
                         WRIST_ASSISTANT, "send_notification", payload
                     )
                 )
+
+    def _phone_services(self, kind: Kind) -> list[str]:
+        """Notify services to use. A pet's nag goes to the caretakers who are in
+        an alert zone; its notices, missed and clears go to all of them."""
+        if not self.caretakers:
+            return [self.notify] if self.notify else []
+        people = self.caretakers_in_zone() if kind is Kind.NAG else self.caretakers
+        services = []
+        for person in people:
+            service = notify_service_for_device(
+                self.hass, caretaker_phone(self.hass, person)
+            )
+            if service and service not in services:
+                services.append(service)
+        return services
 
     def _entity_by_unique_id(self, domain: str, unique_id: str) -> str | None:
         return er.async_get(self.hass).async_get_entity_id(domain, DOMAIN, unique_id)
@@ -470,6 +537,22 @@ class PatientAlerts:
             else:
                 data["push"] = {"interruption-level": "time-sensitive"}
             return {"title": f"💊 {meds}", "message": f"Due at {clock}.", "data": data}
+        if kind is Kind.TRAVEL and self.caretakers:
+            eid = self.entry.entry_id
+            data["actions"] = [
+                *actions,
+                {"action": f"{ACTION_PETS_WITH_US}{eid}", "title": "With us"},
+                {"action": f"{ACTION_PETS_BOARDED}{eid}", "title": "Boarded"},
+            ]
+            data["push"] = {"interruption-level": "time-sensitive"}
+            return {
+                "title": f"💊 {self.patient}: {meds}",
+                "message": (
+                    f"Due at {clock}. Everyone is away: is {self.patient} with "
+                    "you, or boarded?"
+                ),
+                "data": data,
+            }
         if kind is Kind.TRAVEL:
             miles = self.miles_from_last_zone() or 0
             data["actions"] = [
@@ -513,6 +596,24 @@ class PatientAlerts:
         if action == f"{ACTION_HERE}{self.entry.entry_id}":
             self.add_place_here()
             return
+        for prefix, option in (
+            (ACTION_PETS_WITH_US, WHEREABOUTS_TRAVELLING),
+            (ACTION_PETS_BOARDED, WHEREABOUTS_BOARDED),
+        ):
+            if action == f"{prefix}{self.entry.entry_id}":
+                select = self._entity_by_unique_id(
+                    "select", f"{self.entry.entry_id}_whereabouts"
+                )
+                if select:
+                    self.hass.async_create_task(
+                        self.hass.services.async_call(
+                            "select",
+                            "select_option",
+                            {"entity_id": select, "option": option},
+                            blocking=True,
+                        )
+                    )
+                return
         for prefix in (ACTION_TAKEN, ACTION_SKIP):
             if action.startswith(prefix):
                 entity_id = action[len(prefix) :]

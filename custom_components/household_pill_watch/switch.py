@@ -34,6 +34,7 @@ from .clock_runtime import (
 from .dose_logic import DoseSlot, deadline_at, is_missed
 from .skip_next import SkipNextSwitch
 from .patient_clock import resolve_scheduled_at
+from .pet_runtime import entity_boarded
 from .const import (
     CONF_ANCHOR_DATE,
     CONF_ASK_UNITS,
@@ -413,8 +414,12 @@ class MedicationDoseSwitch(SwitchEntity, RestoreEntity):
             self._nag_minutes,
             entity_now(self),
             handled=bool(self._attr_is_on or self._skipped_today),
-            paused=self._paused,
+            paused=self._effective_paused(),
         )
+
+    def _effective_paused(self) -> bool:
+        """Paused by its own toggle, or the whole (pet) patient is boarded."""
+        return bool(self._paused or entity_boarded(self))
 
     def skip_slot(self, today: date) -> DoseSlot | None:
         """Fork: this dose as a candidate for the patient's Skip-next switch."""
@@ -435,7 +440,7 @@ class MedicationDoseSwitch(SwitchEntity, RestoreEntity):
             due_today=due_today,
             due_tomorrow=is_due(attrs, today + timedelta(days=1)),
             handled=bool(self._attr_is_on or self._skipped_today),
-            paused=self._paused,
+            paused=self._effective_paused(),
             scheduled_at=self._scheduled_dt() if due_today else None,
         )
 
@@ -478,9 +483,10 @@ class MedicationDoseSwitch(SwitchEntity, RestoreEntity):
         """Keep scheduled_at current for a patient with their own clock: rewrite
         the state when their zone changes, and every minute so the freeze is
         recorded at the due moment. HA drops writes that change nothing."""
+        # Zone or whereabouts changes rewrite the state (scheduled_at, paused).
+        self.async_on_remove(entity_on_zone_change(self, self._refresh_schedule))
         if get_clock(self.hass, entity_entry_id(self)) is None:
             return
-        self.async_on_remove(entity_on_zone_change(self, self._refresh_schedule))
         self.async_on_remove(
             async_track_time_interval(
                 self.hass, self._refresh_schedule, _SCHEDULE_REFRESH
@@ -585,7 +591,7 @@ class MedicationDoseSwitch(SwitchEntity, RestoreEntity):
             "given_at": self._given_at,
             # Suspended until resumed: no reminders, not overdue, left out of the
             # day summary and the pill-box plan. Persists across the daily reset.
-            "paused": self._paused,
+            "paused": self._effective_paused(),
         }
 
     @property
