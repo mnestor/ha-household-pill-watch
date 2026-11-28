@@ -72,7 +72,10 @@ export function doseFormToPayload(form: any): any {
   const type = form.schedule_type || "weekdays";
   const out: any = {
     time: String(form.time || "").slice(0, 5),
-    meds: String(form.meds || "").trim(),
+    meds: (Array.isArray(form.meds) ? form.meds : [form.meds || ""])
+      .map((m: any) => String(m).trim())
+      .filter(Boolean)
+      .join(", "),
     schedule_type: type,
   };
   for (const key of typeFields(type)) {
@@ -88,6 +91,7 @@ export function doseFormToPayload(form: any): any {
 export function doseToForm(dose: any): any {
   const form: any = { ...dose };
   if (Array.isArray(form.month_days)) form.month_days = form.month_days.map(String);
+  form.meds = splitMedications(String(dose.meds || ""));
   return form;
 }
 
@@ -101,15 +105,35 @@ export function supplyFormToPayload(form: any): any {
   return out;
 }
 
-/** Every medication named in a patient's doses (comma / & / + separated). */
+/** "Vitamin D, Magnesium & Zinc" -> ["Vitamin D", "Magnesium", "Zinc"]. */
+export function splitMedications(meds: string): string[] {
+  return meds.split(/\s*(?:,|&|\+|\s\/\s)\s*/).map((p) => p.trim()).filter(Boolean);
+}
+
+/** Every medication named in a patient's doses. */
 export function doseMedications(doses: any[]): string[] {
   const names = new Set<string>();
   for (const dose of doses || []) {
-    for (const part of String(dose.meds || "").split(/\s*(?:,|&|\+|\s\/\s)\s*/)) {
-      if (part.trim()) names.add(part.trim());
-    }
+    for (const name of splitMedications(String(dose.meds || ""))) names.add(name);
   }
   return [...names];
+}
+
+/** The patient's medication list: scheduled ones (in a dose) first, then any
+ * saved with details but not on the schedule yet. */
+export function allMedications(
+  doses: any[],
+  details: any[],
+): { name: string; scheduled: boolean }[] {
+  const scheduled = doseMedications(doses);
+  const known = new Set(scheduled);
+  const extra = (details || [])
+    .map((d: any) => String(d.med_name || "").trim())
+    .filter((n: string) => n && !known.has(n));
+  return [
+    ...scheduled.map((name) => ({ name, scheduled: true })),
+    ...[...new Set(extra)].map((name) => ({ name, scheduled: false })),
+  ];
 }
 
 /** The slug Home Assistant uses in unique ids ("08:00" + "Vitamin D" -> "08_00_vitamin_d"). */

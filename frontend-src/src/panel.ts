@@ -7,6 +7,7 @@
 import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import {
+  allMedications,
   doseFormToPayload,
   doseMedications,
   doseStatus,
@@ -26,7 +27,8 @@ type Editing = { kind: "dose" | "supply" | "medication"; key: any } | null;
 
 const LABELS: Record<string, string> = {
   time: "Time",
-  meds: "Medications (comma separated)",
+  meds: "Medications",
+  med_name: "Medication name",
   schedule_type: "Repeats",
   days: "Days",
   interval_days: "Every N days",
@@ -197,7 +199,7 @@ export class HouseholdPillWatchPanel extends LitElement {
     this.editing = { kind: "dose", key: index };
     this.form =
       index === null
-        ? { time: "08:00", meds: "", schedule_type: "weekdays", days: DAYS.map((d) => d.value) }
+        ? { time: "08:00", meds: [], schedule_type: "weekdays", days: DAYS.map((d) => d.value) }
         : doseToForm(this.detail.doses[index]);
   }
 
@@ -246,22 +248,32 @@ export class HouseholdPillWatchPanel extends LitElement {
     }
   }
 
-  editMedication(name: string): void {
+  editMedication(name: string | null): void {
     this.error = "";
     this.editing = { kind: "medication", key: name };
     const existing = (this.detail.medications || []).find((m: any) => m.med_name === name);
-    this.form = { ...(existing || {}), med_name: name };
+    this.form = { ...(existing || {}), med_name: name ?? "" };
   }
 
   async saveMedication(): Promise<void> {
+    const medication = { ...this.form, med_name: String(this.form.med_name || "").trim() };
     const ok = await this.run(
-      () => this.ws("medication/save", { entry_id: this.detail.entry_id, medication: this.form }),
+      () => this.ws("medication/save", { entry_id: this.detail.entry_id, medication }),
       "Medication saved",
     );
     if (ok) {
       this.editing = null;
       await this.reloadDetail();
     }
+  }
+
+  async deleteMedication(name: string): Promise<void> {
+    if (!window.confirm(`Remove ${name} from the medication list?`)) return;
+    const ok = await this.run(
+      () => this.ws("medication/remove", { entry_id: this.detail.entry_id, name }),
+      "Medication removed",
+    );
+    if (ok) await this.reloadDetail();
   }
 
   async saveAlerts(): Promise<void> {
@@ -486,7 +498,12 @@ export class HouseholdPillWatchPanel extends LitElement {
     };
     return [
       { name: "time", required: true, selector: { time: {} } },
-      { name: "meds", required: true, selector: { text: {} } },
+      {
+        name: "meds",
+        required: true,
+        selector: { select: { multiple: true, custom_value: true, mode: "dropdown",
+          options: allMedications(this.detail.doses, this.detail.medications).map((m) => m.name) } },
+      },
       {
         name: "schedule_type", required: true,
         selector: { select: { mode: "dropdown", options: opts([
@@ -564,25 +581,33 @@ export class HouseholdPillWatchPanel extends LitElement {
   private renderMedications() {
     const d = this.detail;
     const details = new Map((d.medications || []).map((m: any) => [m.med_name, m]));
-    const schema = ["full_name", "strength", "brand", "prescribed_for", "dosage"].map((name) => ({
-      name, selector: { text: {} },
-    }));
+    const meds = allMedications(d.doses, d.medications);
+    const fields = ["full_name", "strength", "brand", "prescribed_for", "dosage"];
+    const adding = this.editing?.kind === "medication" && this.editing.key === null;
+    const schema = [
+      ...(adding ? [{ name: "med_name", required: true, selector: { text: {} } }] : []),
+      ...fields.map((name) => ({ name, selector: { text: {} } })),
+    ];
     return html`<div class="card">
-      ${doseMedications(d.doses).map((name) => {
+      ${meds.map(({ name, scheduled }) => {
         const m: any = details.get(name) || {};
         const line = [m.full_name, m.strength, m.brand, m.prescribed_for && `for ${m.prescribed_for}`, m.dosage]
           .filter(Boolean).join(" · ");
         return html`<div class="dose">
           <span class="meds">${name}<br><span class="muted small">${line || "No details yet"}</span></span>
+          ${scheduled ? nothing : html`<span class="chip">Not scheduled</span>`}
           <button class="flat" @click=${() => this.editMedication(name)}>Edit</button>
+          ${scheduled ? nothing
+            : html`<button class="flat danger" @click=${() => this.deleteMedication(name)}>Remove</button>`}
         </div>`;
       })}
-      ${doseMedications(d.doses).length ? nothing : html`<div class="muted">Add a dose first.</div>`}
+      ${meds.length ? nothing : html`<div class="muted">No medications yet.</div>`}
       ${this.editing?.kind === "medication"
-        ? html`<div class="editor"><h3>${this.editing.key}</h3>
-            ${this.haForm(schema, this.form, (v) => (this.form = { ...v, med_name: this.editing?.key }))}
+        ? html`<div class="editor"><h3>${adding ? "Add a medication" : this.editing.key}</h3>
+            ${this.haForm(schema, this.form, (v) =>
+              (this.form = adding ? v : { ...v, med_name: this.editing?.key }))}
             ${this.editorButtons(() => this.saveMedication())}</div>`
-        : nothing}
+        : html`<div class="actions"><button @click=${() => this.editMedication(null)}>Add medication</button></div>`}
     </div>`;
   }
 

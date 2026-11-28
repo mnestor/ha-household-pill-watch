@@ -92,7 +92,7 @@ describe("Pill Watch panel", () => {
     });
     await el.openPatient("e-sonia");
     el.editDose(0);
-    expect(el.form.meds).to.equal("Vitamin D");
+    expect(el.form.meds).to.deep.equal(["Vitamin D"]);
     el.form = { ...el.form, time: "09:00" };
     await el.saveDose();
     expect(saved.index).to.equal(0);
@@ -123,5 +123,49 @@ describe("Pill Watch panel", () => {
     el.detail = { ...DETAIL, patient_type: "cat" };
     await el.updateComplete;
     expect(text(el)).to.contain("Pet care");
+  });
+
+  it("adds a medication that is not on the schedule yet", async () => {
+    let saved: any;
+    const { el } = await mount({
+      [`${API}/patients`]: [PATIENT],
+      [`${API}/patient`]: DETAIL,
+      [`${API}/medication/save`]: (m: any) => { saved = m; return {}; },
+    });
+    await el.openPatient("e-sonia");
+    el.tab = "medications";
+    await el.updateComplete;
+    const add = [...el.shadowRoot.querySelectorAll("button")].find((b: any) => b.textContent.includes("Add medication"));
+    expect(add).to.exist;
+    el.editMedication(null);
+    el.form = { med_name: " Ibuprofen ", strength: "200 mg" };
+    await el.saveMedication();
+    expect(saved.medication).to.deep.include({ med_name: "Ibuprofen", strength: "200 mg" });
+  });
+
+  it("shows saved medications that are not scheduled", async () => {
+    const { el } = await mount({
+      [`${API}/patients`]: [PATIENT],
+      [`${API}/patient`]: { ...DETAIL, medications: [...DETAIL.medications, { med_name: "Ibuprofen" }] },
+    });
+    await el.openPatient("e-sonia");
+    el.tab = "medications";
+    await el.updateComplete;
+    expect(text(el)).to.contain("Ibuprofen");
+    expect(text(el)).to.contain("Not scheduled");
+  });
+
+  it("offers known medications in the dose editor", async () => {
+    const { el } = await mount({
+      [`${API}/patients`]: [PATIENT],
+      [`${API}/patient`]: { ...DETAIL, medications: [...DETAIL.medications, { med_name: "Ibuprofen" }] },
+    });
+    await el.openPatient("e-sonia");
+    el.tab = "schedule";
+    el.editDose(null);
+    const meds = el.doseSchema().find((f: any) => f.name === "meds");
+    expect(meds.selector.select.multiple).to.equal(true);
+    expect(meds.selector.select.custom_value).to.equal(true);
+    expect(meds.selector.select.options).to.deep.equal(["Vitamin D", "Ibuprofen"]);
   });
 });

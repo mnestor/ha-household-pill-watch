@@ -1,5 +1,6 @@
 import { expect } from "@open-wc/testing";
 import {
+  allMedications,
   doseStatus,
   doseFormToPayload,
   scheduleText,
@@ -54,6 +55,11 @@ describe("form payloads", () => {
     expect(payload).to.deep.equal({ time: "08:00", meds: "Vitamin D", schedule_type: "weekdays", days: ["mon"] });
   });
 
+  it("joins medications picked from the list", () => {
+    const payload = doseFormToPayload({ time: "08:00", meds: ["Vitamin D", " Magnesium "], schedule_type: "prn" });
+    expect(payload.meds).to.equal("Vitamin D, Magnesium");
+  });
+
   it("keeps interval fields for an interval dose", () => {
     const payload = doseFormToPayload({ time: "09:00", meds: "B12", schedule_type: "interval", interval_days: 3, anchor_date: "2026-12-01" });
     expect(payload).to.deep.equal({ time: "09:00", meds: "B12", schedule_type: "interval", interval_days: 3, anchor_date: "2026-12-01" });
@@ -62,5 +68,17 @@ describe("form payloads", () => {
   it("builds a supply payload with numbers", () => {
     expect(supplyFormToPayload({ supply_med: "Vitamin D", supply_units: "60", supply_per_dose: "1", supply_threshold: "10", supply_refill_to: "60" }))
       .to.deep.equal({ supply_med: "Vitamin D", supply_units: 60, supply_per_dose: 1, supply_threshold: 10, supply_refill_to: 60, supply_unit: "", supply_refill_add: false });
+  });
+});
+
+describe("allMedications", () => {
+  it("lists scheduled and unscheduled medications, scheduled first", () => {
+    const doses = [{ meds: "Vitamin D, Magnesium" }];
+    const details = [{ med_name: "Ibuprofen" }, { med_name: "Vitamin D" }];
+    expect(allMedications(doses, details)).to.deep.equal([
+      { name: "Vitamin D", scheduled: true },
+      { name: "Magnesium", scheduled: true },
+      { name: "Ibuprofen", scheduled: false },
+    ]);
   });
 });
