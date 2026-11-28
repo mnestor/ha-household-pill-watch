@@ -40,7 +40,13 @@ def _people(hass: HomeAssistant, mike_zones, sonia_zones) -> None:
         )
 
 
-async def _setup(hass: HomeAssistant, freezer, caretakers=True) -> MockConfigEntry:
+async def _setup(
+    hass: HomeAssistant,
+    freezer,
+    caretakers=True,
+    patient_type="cat",
+    notify="mobile_app_mike_iphone",
+) -> MockConfigEntry:
     await hass.config.async_set_time_zone("America/New_York")
     freezer.move_to("2026-11-28 07:59:00-05:00")
     hass.states.async_set("zone.home", "0", {"latitude": 39.13, "longitude": -77.2})
@@ -51,8 +57,8 @@ async def _setup(hass: HomeAssistant, freezer, caretakers=True) -> MockConfigEnt
     _people(hass, ["zone.home"], ["zone.home"])
     options = {
         "doses": [CAT_DOSE],
-        "patient_type": "cat",
-        "notify": "mobile_app_mike_iphone",
+        "patient_type": patient_type,
+        "notify": notify,
         "nag_interval": 10,
         CONF_ALERT_ZONES: ["zone.home"],
         CONF_DELIVERY: "live",
@@ -252,3 +258,34 @@ async def test_pet_alerts_name_the_pet(hass: HomeAssistant, freezer) -> None:
     await hass.async_block_till_done()
     await _tick(hass, freezer, "2026-11-28 08:00:30-05:00")
     assert sonia[0].data["title"].startswith("💊 Whiskers: ")
+
+
+async def test_a_person_without_a_login_is_looked_after_by_several_caretakers(
+    hass: HomeAssistant, freezer
+) -> None:
+    """Not only pets: someone with no Home Assistant person of their own."""
+    mike = async_mock_service(hass, "notify", "mobile_app_mike_iphone")
+    sonia = async_mock_service(hass, "notify", "mobile_app_sonia_iphone")
+    entry = await _setup(hass, freezer, patient_type="person", notify="")
+    _people(hass, [], ["zone.home"])  # Mike out, Sonia home
+    await hass.async_block_till_done()
+    await _tick(hass, freezer, "2026-11-28 08:00:30-05:00")
+    assert len(sonia) == 1 and mike == []
+    assert sonia[0].data["title"].startswith("💊 Whiskers: ")
+
+    # Everyone far away: no "with us or boarded?" question about a person.
+    for slug in ("mike", "sonia"):
+        hass.states.async_set(
+            f"device_tracker.{slug}_iphone",
+            "not_home",
+            {"latitude": 35.687, "longitude": -105.9378},
+        )
+    _people(hass, [], [])
+    await hass.async_block_till_done()
+    await hass.services.async_call(
+        "switch", "turn_off", {"entity_id": CAT_SWITCH}, blocking=True
+    )
+    await _tick(hass, freezer, "2026-11-28 08:10:30-05:00")
+    for call in (*mike, *sonia):
+        assert "boarded" not in str(call.data.get("message", ""))
+    assert entry.options[CONF_CARETAKERS] == ["person.mike", "person.sonia"]

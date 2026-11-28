@@ -102,8 +102,8 @@ const HELPERS: Record<string, string> = {
   travel_miles: "Further than this from the last reminder place, the reminder asks whether to remind you where you are.",
   nag_interval: "While a dose is due and unmarked.",
   nag_minutes: "A dose not marked this long after its time is recorded as Missed, and its reminders stop.",
-  caretakers: "They get this pet's reminders: whoever is at a reminder place is reminded.",
-  travels_with: "While its Whereabouts is Travelling, the pet follows this person's time zone.",
+  caretakers: "Choose as many as you need.",
+  travels_with: "While Whereabouts is Travelling, doses follow this person's time zone.",
   patient_type: "Pets say \"Given\" instead of \"Taken\" and get a Pet care tab.",
   notify: "The Home Assistant notify service that receives the reminders, usually the phone's.",
   skip_buttons: "When a dose has several medications, adds a button to mark it while leaving one out.",
@@ -342,7 +342,8 @@ export class HouseholdPillWatchPanel extends LitElement {
 
   private subject(): string {
     if (this.editing) return `this ${this.editing.kind}`;
-    return this.tab === "alerts" ? "the alert settings" : this.tab === "pet" ? "pet care" : "setup";
+    return this.tab === "alerts" ? "the alert settings"
+      : this.tab === "pet" ? (this.isPet ? "pet care" : "the caretakers") : "setup";
   }
 
   /** Go somewhere else, unless unsaved changes would be lost: then ask first. */
@@ -638,7 +639,8 @@ export class HouseholdPillWatchPanel extends LitElement {
       travels_with: this.petForm.travels_with || null,
     };
     const ok = await this.run(
-      () => this.ws("settings/update", { entry_id: this.detail.entry_id, settings }), "Pet care saved");
+      () => this.ws("settings/update", { entry_id: this.detail.entry_id, settings }),
+      this.isPet ? "Pet care saved" : "Caretakers saved");
     if (ok) await this.reloadDetail();
     return ok;
   }
@@ -805,7 +807,9 @@ export class HouseholdPillWatchPanel extends LitElement {
       ["medications", "Medications"],
       ["alerts", "Alerts"],
     ];
-    if (this.isPet) tabs.push(["pet", "Pet care"]);
+    // A pet, or a person with no Home Assistant person of their own, is looked
+    // after by caretakers.
+    if (!this.detail.person) tabs.push(["pet", this.isPet ? "Pet care" : "Caretakers"]);
     if (this.hass.user?.is_admin) tabs.push(["setup", "Setup"]);
     return tabs;
   }
@@ -1478,10 +1482,17 @@ export class HouseholdPillWatchPanel extends LitElement {
       { name: "caretakers", selector: { entity: { domain: "person", multiple: true } } },
       { name: "travels_with", selector: { entity: { domain: "person" } } },
     ];
+    const name = this.detail.patient;
+    const places: Record<string, string> = this.isPet ? {} : { boarded: "Away, cared for elsewhere" };
     return html`<div class="card">
-      ${where ? html`<div class="row"><span>Whereabouts</span>${this.entitySelect(where, e.whereabouts, "Whereabouts")}</div>` : nothing}
+      <div class="meta">Each caretaker gets ${name}'s reminders on their own phone. Whoever is at a reminder place
+        gets the repeating ones; if nobody is, everyone gets one notice and the first one back is reminded.
+        Caretakers can also manage ${name} here in Pill Watch.</div>
       ${this.haForm(schema, this.petForm, (v) => (this.petForm = v))}
-      ${this.formFooter("Save pet care", () => this.savePetCare())}
+      ${where ? html`<div class="row"><span>Whereabouts
+        <span class="meta">Changes right away. ${this.isPet ? "Boarded" : "Away"} pauses every dose.</span></span>
+        ${this.entitySelect(where, e.whereabouts, "Whereabouts", places)}</div>` : nothing}
+      ${this.formFooter(this.isPet ? "Save pet care" : "Save caretakers", () => this.savePetCare())}
     </div>`;
   }
 
@@ -1490,7 +1501,8 @@ export class HouseholdPillWatchPanel extends LitElement {
     const set = (v: any) => (this.setupForm = v);
     const f = this.setupForm;
     const about = [{ name: "patient_type", required: true, selector: { select: { mode: "dropdown", options: TYPES } } }];
-    const notify = [{ name: "notify", required: true, selector: { select: { mode: "dropdown", custom_value: true,
+    const cared = !this.detail.person; // reminded through caretakers, not their own phone
+    const notify = [{ name: "notify", required: !cared, selector: { select: { mode: "dropdown", custom_value: true,
       options: this.detail.notify_services || [] } } }];
     const extras = ["skip_buttons", "plan_view", "pause_switches", "streak"]
       .map((key) => ({ name: key, selector: { boolean: {} } }));
@@ -1503,7 +1515,9 @@ export class HouseholdPillWatchPanel extends LitElement {
     const removing = ["plan_view", "pause_switches", "streak"].filter((k) => saved[k] && !f[k]);
     return html`<div class="card">
       ${this.section(`About ${name}`, "", about, f, set)}
-      ${this.section("Who to notify", "", notify, f, set)}
+      ${this.section("Who to notify", cared
+        ? `${name}'s reminders go to the caretakers (${this.isPet ? "Pet care" : "Caretakers"} tab). This service is only used when none are chosen, and can be left empty.`
+        : "", notify, f, set)}
       ${this.section("Extras", "Each one adds controls in Home Assistant. Leave off what you don't use.", extras, f, set)}
       ${this.section("Display", "", display, f, set)}
       ${removing.length

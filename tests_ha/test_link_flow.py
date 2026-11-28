@@ -134,3 +134,45 @@ async def test_configure_is_only_person_and_phone(hass: HomeAssistant) -> None:
     flow = hass.config_entries.options._progress[result["flow_id"]]
     for step in ("settings", "doses", "supplies", "alerts", "pet_care"):
         assert not hasattr(flow, f"async_step_{step}")
+
+
+async def test_a_pet_is_added_with_its_caretakers_and_no_notify_target(
+    hass: HomeAssistant,
+) -> None:
+    """Whoever looks after a pet (or a person with no login of their own) gets
+    the reminders, so naming a notify service is not needed."""
+    result = await _start(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {
+            "patient": "Maggie",
+            "patient_type": "cat",
+            "caretakers": ["person.mike", "person.sonia"],
+        },
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY, result
+    assert result["options"]["caretakers"] == ["person.mike", "person.sonia"]
+    assert result["options"]["notify"] == ""
+
+
+async def test_someone_has_to_get_the_reminders(hass: HomeAssistant) -> None:
+    result = await _start(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"patient": "Maggie", "patient_type": "cat"}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "nobody_to_remind"}
+
+
+async def test_a_linked_person_is_reminded_on_their_own_phone_by_default(
+    hass: HomeAssistant,
+) -> None:
+    add_phone(hass, "Mike iPhone", "mike_iphone")
+    person = add_person(hass, "mike", ["device_tracker.mike_iphone"])
+    result = await _start(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {"patient": "Mike", "patient_type": "person", CONF_PERSON: person},
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY, result
+    assert result["options"]["notify"] == "mobile_app_mike_iphone"

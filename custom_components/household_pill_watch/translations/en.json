@@ -12,13 +12,14 @@
   "config": {
     "step": {
       "user": {
-        "title": "Add a patient",
-        "description": "Create a medication schedule for a pet or person. Pick the patient type (for the icon) and who should be reminded; you can add their doses next.",
+        "title": "Add a person or pet",
+        "description": "Name them, say what they are, and choose who gets the reminders. You add medications and doses afterwards, in the Pill Watch panel in the sidebar.",
         "data": {
-          "patient": "Patient name",
-          "patient_type": "Patient type",
-          "notify": "Notify target (person or group)",
-          "person": "Person (optional: doses follow their phone's time zone)"
+          "patient": "Name",
+          "patient_type": "Type",
+          "person": "This is (a Home Assistant person; reminders go to their own phone)",
+          "caretakers": "Caretakers (for a pet, or someone with no Home Assistant person of their own)",
+          "notify": "Other notify service (only if neither of the above fits)"
         }
       },
       "phone": {
@@ -30,10 +31,11 @@
       }
     },
     "abort": {
-      "already_configured": "A patient with this name is already configured."
+      "already_configured": "Someone with this name is already set up."
     },
     "error": {
-      "no_phone": "That person has no Home Assistant Companion app device. Pick another person or leave it blank."
+      "no_phone": "That person has no Home Assistant Companion app device. Pick another person or leave it blank.",
+      "nobody_to_remind": "Choose who gets the reminders: the person themselves, one or more caretakers, or a notify service."
     }
   },
   "options": {

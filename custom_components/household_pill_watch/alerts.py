@@ -49,6 +49,7 @@ from .const import (
     CONF_NAG_INTERVAL,
     CONF_NOTIFY,
     CONF_PATIENT,
+    CONF_PATIENT_TYPE,
     CONF_PERSON,
     CONF_PHONE_DEVICE,
     CONF_TRAVEL_MILES,
@@ -59,6 +60,7 @@ from .const import (
     DEFAULT_CRITICAL,
     DEFAULT_DELIVERY,
     DEFAULT_NAG_INTERVAL,
+    DEFAULT_PATIENT_TYPE,
     DELIVERY_LIVE,
     DELIVERY_OFF,
     DOMAIN,
@@ -110,6 +112,9 @@ class PatientAlerts:
         )
         self.travel_miles: float = float(
             opts.get(CONF_TRAVEL_MILES, DEFAULT_TRAVEL_MILES)
+        )
+        self.is_pet: bool = (
+            opts.get(CONF_PATIENT_TYPE, DEFAULT_PATIENT_TYPE) != DEFAULT_PATIENT_TYPE
         )
         self.places: list[dict[str, Any]] = []
         self.watch: str | None = opts.get(CONF_WATCH_DEVICE)
@@ -261,7 +266,8 @@ class PatientAlerts:
         if self.in_zone():
             return False
         if self.caretakers:
-            return self._everyone_far()
+            # "Is it with you, or boarded?" is a question about a pet.
+            return self.is_pet and self._everyone_far()
         miles = self.miles_from_last_zone()
         return miles is not None and miles > self.travel_miles
 

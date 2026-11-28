@@ -104,7 +104,8 @@ _FEATURES = {
 SETUP_SCHEMA = vol.Schema(
     {
         vol.Optional(CONF_PATIENT_TYPE): vol.In(list(PATIENT_ICONS)),
-        vol.Optional(CONF_NOTIFY): vol.All(cv.string, vol.Length(min=1)),
+        # May be empty: caretakers, when set, get the reminders instead.
+        vol.Optional(CONF_NOTIFY): cv.string,
         **{vol.Optional(key): cv.boolean for key in _FEATURES},
         vol.Optional(CONF_TIME_FORMAT): vol.In(["12h", "24h"]),
         vol.Optional(CONF_RESET_TIME): vol.Match(

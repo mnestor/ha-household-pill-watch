@@ -15,7 +15,9 @@ from homeassistant.helpers import (
 )
 
 from .patient_clock import phone_devices_for_person
+from .pet_runtime import notify_service_for_device
 from .const import (
+    CONF_CARETAKERS,
     CONF_DOSES,
     CONF_NAG_INTERVAL,
     CONF_NAG_MINUTES,
@@ -99,30 +101,40 @@ class MedicationReminderConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.ConfigFlowResult:
-        """Ask for the patient's name, type, and who to notify."""
+        """Ask for the name, the type, and who gets the reminders: the person
+        themselves (their own phone), or the caretakers of a pet or of someone
+        with no Home Assistant person of their own."""
         errors: dict[str, str] = {}
         if user_input is not None:
             patient = user_input[CONF_PATIENT].strip()
-            await self.async_set_unique_id(patient.lower())
-            self._abort_if_unique_id_configured()
-            self._user_input = {**user_input, CONF_PATIENT: patient}
             person = user_input.get(CONF_PERSON)
-            if not person:
-                return self._create_patient(None)
-            self._phones = _person_phones(self.hass, person)
-            if len(self._phones) == 1:
-                return self._create_patient(self._phones[0])
-            if self._phones:
-                return await self.async_step_phone()
-            errors["base"] = "no_phone"
+            if not (
+                person or user_input.get(CONF_CARETAKERS) or user_input.get(CONF_NOTIFY)
+            ):
+                errors["base"] = "nobody_to_remind"
+            else:
+                await self.async_set_unique_id(patient.lower())
+                self._abort_if_unique_id_configured()
+                self._user_input = {**user_input, CONF_PATIENT: patient}
+                if not person:
+                    return self._create_patient(None)
+                self._phones = _person_phones(self.hass, person)
+                if len(self._phones) == 1:
+                    return self._create_patient(self._phones[0])
+                if self._phones:
+                    return await self.async_step_phone()
+                errors["base"] = "no_phone"
         schema = vol.Schema(
             {
                 vol.Required(CONF_PATIENT): str,
                 vol.Required(
                     CONF_PATIENT_TYPE, default=DEFAULT_PATIENT_TYPE
                 ): _type_selector(),
-                vol.Required(CONF_NOTIFY): _notify_selector(self.hass),
                 vol.Optional(CONF_PERSON): _person_selector(),
+                vol.Optional(CONF_CARETAKERS): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="person", multiple=True)
+                ),
+                vol.Optional(CONF_NOTIFY): _notify_selector(self.hass),
             }
         )
         if user_input is not None:
@@ -151,8 +163,13 @@ class MedicationReminderConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         user_input = self._user_input
         patient = user_input[CONF_PATIENT]
         link: dict[str, Any] = {}
+        notify = str(user_input.get(CONF_NOTIFY) or "").removeprefix("notify.")
         if phone:
             link = {CONF_PERSON: user_input[CONF_PERSON], CONF_PHONE_DEVICE: phone}
+            # A linked person is reminded on their own phone unless told otherwise.
+            notify = notify or notify_service_for_device(self.hass, phone) or ""
+        elif user_input.get(CONF_CARETAKERS):
+            link = {CONF_CARETAKERS: list(user_input[CONF_CARETAKERS])}
         return self.async_create_entry(
             title=patient,
             data={CONF_PATIENT: patient},
@@ -160,7 +177,7 @@ class MedicationReminderConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 **link,
                 CONF_DOSES: [],
                 CONF_PATIENT_TYPE: user_input[CONF_PATIENT_TYPE],
-                CONF_NOTIFY: str(user_input[CONF_NOTIFY]).removeprefix("notify."),
+                CONF_NOTIFY: notify,
                 CONF_RESET_TIME: DEFAULT_RESET_TIME,
                 CONF_NAG_MINUTES: DEFAULT_NAG_MINUTES,
                 CONF_NAG_INTERVAL: DEFAULT_NAG_INTERVAL,

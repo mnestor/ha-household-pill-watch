@@ -292,12 +292,27 @@ describe("Pill Watch panel: as-needed medications", () => {
 });
 
 describe("Pill Watch panel: tabs", () => {
-  it("offers Pet care only for pets and Setup only to administrators", async () => {
+  it("offers Pet care for pets, Caretakers for a person with no login, and Setup to administrators", async () => {
     const tabs = (el: any) => [...el.shadowRoot.querySelectorAll("[role='tab']")].map((t: any) => t.textContent.trim());
     const person = await one();
     expect(tabs(person.el)).to.deep.equal(["Today", "Schedule", "Supplies", "Medications", "Alerts"]);
-    const pet = await one({}, sonaStates(), ADMIN, { ...DETAIL, patient_type: "cat" });
+    const pet = await one({}, sonaStates(), ADMIN, { ...DETAIL, patient_type: "cat", person: null });
     expect(tabs(pet.el)).to.deep.equal(["Today", "Schedule", "Supplies", "Medications", "Alerts", "Pet care", "Setup"]);
+    const unlinked = await one({}, sonaStates(), undefined, { ...DETAIL, person: null });
+    expect(tabs(unlinked.el)).to.deep.equal(["Today", "Schedule", "Supplies", "Medications", "Alerts", "Caretakers"]);
+  });
+
+  it("lets several caretakers be chosen, and says what a caretaker gets", async () => {
+    let saved: any;
+    const { el } = await one({ [`${API}/settings/update`]: (m: any) => { saved = m; return {}; } },
+      sonaStates(), undefined, { ...DETAIL, person: null });
+    await goto(el, "pet");
+    const field = q(el, "ha-form").schema.find((f: any) => f.name === "caretakers");
+    expect(field.selector).to.deep.equal({ entity: { domain: "person", multiple: true } });
+    expect(text(el)).to.contain("Each caretaker gets Sonia's reminders on their own phone");
+    el.petForm = { ...el.petForm, caretakers: ["person.mike", "person.sonia"] };
+    await el.savePetCare();
+    expect(saved.settings.caretakers).to.deep.equal(["person.mike", "person.sonia"]);
   });
 
   it("marks the selected tab for assistive technology", async () => {
