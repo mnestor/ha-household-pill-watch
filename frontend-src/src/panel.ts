@@ -341,24 +341,35 @@ export class HouseholdPillWatchPanel extends LitElement {
       </div>`;
     }
     const now = Date.now();
-    return html`<div class="grid">
+    const icons: Record<string, string> = {
+      person: "🧑", dog: "🐕", cat: "🐈", bird: "🐦", rabbit: "🐇", other: "🐾",
+    };
+    return html`<div class="card patient-list">
       ${this.patients.map((p) => {
         const doses = this.todayDoses(p.entities);
         const counts = statusCounts(doses, now);
         const alerts = this.st(p.entities?.alerts);
         const local = this.st(p.entities?.local_time);
-        return html`<button class="card patient" @click=${() => this.openPatient(p.entry_id)}>
-          <div class="row"><strong>${p.patient}</strong>
-            <span class="muted">${p.patient_type === "person" ? "" : p.patient_type}</span></div>
-          <div class="chips">
+        const next = doses.find((s: any) => doseStatus(s, now).key === "upcoming");
+        const nextTime = next ? wallTime(next.attributes.scheduled_at, next.attributes.time_format) : "";
+        return html`<button class="patient-row" @click=${() => this.openPatient(p.entry_id)}>
+          <span class="avatar">${icons[p.patient_type] || icons.other}</span>
+          <span class="who">
+            <strong>${p.patient}</strong>
+            <span class="muted small">${p.patient_type === "person" ? "Person" : p.patient_type}${
+              local ? html` · ${local.state}` : nothing}</span>
+          </span>
+          <span class="chips">
             ${(["missed", "due", "upcoming", "given", "skipped"] as const).map((k) =>
               counts[k] ? html`<span class="chip ${k}">${counts[k]} ${k}</span>` : nothing,
             )}
-            ${doses.length ? nothing : html`<span class="muted">No doses today</span>`}
-          </div>
-          <div class="muted small">
-            ${local ? html`${local.state} · ` : nothing}${alerts ? html`Alerts: ${alerts.state}` : nothing}
-          </div>
+            ${doses.length ? nothing : html`<span class="muted small">No doses today</span>`}
+          </span>
+          <span class="when muted small">
+            ${nextTime ? html`<span>Next ${nextTime}</span>` : nothing}
+            ${alerts ? html`<span>Alerts ${alerts.state}</span>` : nothing}
+          </span>
+          <span class="chevron">›</span>
         </button>`;
       })}
     </div>`;
@@ -671,7 +682,21 @@ export class HouseholdPillWatchPanel extends LitElement {
     .card { background: var(--card-background-color); border-radius: var(--ha-card-border-radius, 12px);
       box-shadow: var(--ha-card-box-shadow, 0 1px 3px rgba(0, 0, 0, 0.2)); padding: 16px; margin-bottom: 16px;
       border: var(--ha-card-border-width, 0) solid var(--divider-color); }
-    button.card.patient { text-align: left; cursor: pointer; font: inherit; color: inherit; width: 100%; }
+    .patient-list { padding: 0; overflow: hidden; }
+    .patient-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px 16px;
+      background: none; color: inherit; border: 0; border-radius: 0; border-top: 1px solid var(--divider-color);
+      text-align: left; font: inherit; cursor: pointer; }
+    .patient-row:first-child { border-top: 0; }
+    .patient-row:hover { background: var(--secondary-background-color); }
+    .patient-row .avatar { font-size: 24px; width: 32px; text-align: center; }
+    .patient-row .who { display: flex; flex-direction: column; min-width: 140px; }
+    .patient-row .chips { flex: 1; margin: 0; }
+    .patient-row .when { display: flex; flex-direction: column; align-items: flex-end; white-space: nowrap; }
+    .patient-row .chevron { color: var(--secondary-text-color); font-size: 22px; }
+    @media (max-width: 600px) {
+      .patient-row { flex-wrap: wrap; }
+      .patient-row .chips { order: 3; flex-basis: 100%; padding-left: 44px; }
+    }
     h2 { font-weight: 400; } h3 { margin: 0 0 8px; font-size: 16px; font-weight: 500; }
     .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; }
     .dose { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--divider-color); }

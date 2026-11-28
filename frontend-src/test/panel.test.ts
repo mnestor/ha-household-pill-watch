@@ -168,4 +168,37 @@ describe("Pill Watch panel", () => {
     expect(meds.selector.select.custom_value).to.equal(true);
     expect(meds.selector.select.options).to.deep.equal(["Vitamin D", "Ibuprofen"]);
   });
+
+  it("shows every person and pet as one row in a list", async () => {
+    const cat = { ...PATIENT, entry_id: "e-cat", patient: "Whiskers", patient_type: "cat",
+      entities: { ...PATIENT.entities, dose_switches: [] } };
+    const { el } = await mount({ [`${API}/patients`]: [PATIENT, cat] });
+    const rows = el.shadowRoot.querySelectorAll(".patient-list .patient-row");
+    expect(rows.length).to.equal(2);
+    expect(el.shadowRoot.querySelector(".grid")).to.equal(null); // no card grid
+    expect(rows[0].textContent).to.contain("Sonia");
+    expect(rows[0].textContent).to.contain("1 due");
+    expect(rows[1].textContent).to.contain("Whiskers");
+    expect(rows[1].textContent).to.contain("cat");
+    expect(rows[1].textContent).to.contain("No doses today");
+  });
+
+  it("shows the next dose time on a row and opens the patient when tapped", async () => {
+    const states = sonaStates();
+    states["switch.sonia_8_00_pm_magnesium"] = {
+      entity_id: "switch.sonia_8_00_pm_magnesium",
+      state: "off",
+      attributes: { medications: "Magnesium", scheduled_today: true,
+        scheduled_at: "2099-11-28T20:00:00-05:00", time_format: "12h" },
+    };
+    const patient = { ...PATIENT, entities: { ...PATIENT.entities,
+      dose_switches: [...PATIENT.entities.dose_switches, "switch.sonia_8_00_pm_magnesium"] } };
+    const { el, sent } = await mount(
+      { [`${API}/patients`]: [patient], [`${API}/patient`]: DETAIL }, states);
+    const row = el.shadowRoot.querySelector(".patient-row");
+    expect(row.textContent).to.contain("Next 8:00 PM");
+    row.click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sent.at(-1)).to.deep.include({ type: `${API}/patient`, entry_id: "e-sonia" });
+  });
 });
