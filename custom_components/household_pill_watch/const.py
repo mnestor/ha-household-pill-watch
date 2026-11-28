@@ -37,6 +37,18 @@ CONF_NOTIFY = "notify"
 # reported time zone the patient's doses follow (see patient_clock.py).
 CONF_PERSON = "person"
 CONF_PHONE_DEVICE = "phone_device"
+# Alerts (step 3): zones where a due dose nags (critical); outside them one
+# notice, and the nag starts on arrival. Delivery: off / shadow (record only) /
+# live (send to the phone).
+CONF_ALERT_ZONES = "alert_zones"
+CONF_DELIVERY = "delivery"
+CONF_CRITICAL = "critical"
+DELIVERY_OFF = "off"
+DELIVERY_SHADOW = "shadow"
+DELIVERY_LIVE = "live"
+DEFAULT_ALERT_ZONES = ["zone.home"]
+DEFAULT_DELIVERY = DELIVERY_SHADOW
+DEFAULT_CRITICAL = True
 CONF_RESET_TIME = "reset_time"
 CONF_NAG_MINUTES = "nag_minutes"
 CONF_NAG_INTERVAL = "nag_interval"

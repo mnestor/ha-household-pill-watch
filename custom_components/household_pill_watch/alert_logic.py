@@ -10,6 +10,7 @@ and passes it back on the next call; a new medication day starts fresh.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from enum import Enum
@@ -95,3 +96,25 @@ def decide(
     if not state.alerted:
         return Kind.NOTICE, replace(state, alerted=True, active=True)
     return Kind.NONE, state
+
+
+def closest_zone(
+    lat: float | None, lon: float | None, zones: list[tuple[str, float, float]]
+) -> str | None:
+    """Name of the zone nearest to (lat, lon), for "back at <zone>" wording.
+
+    Without a location, the first configured zone (normally Home).
+    """
+    if not zones:
+        return None
+    if lat is None or lon is None:
+        return zones[0][0]
+
+    def dist(zone: tuple[str, float, float]) -> float:
+        _, zlat, zlon = zone
+        p1, p2 = math.radians(lat), math.radians(zlat)
+        dp, dl = p2 - p1, math.radians(zlon - lon)
+        a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+        return 2 * math.asin(math.sqrt(a))
+
+    return min(zones, key=dist)[0]

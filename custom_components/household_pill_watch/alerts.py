@@ -1,0 +1,336 @@
+"""Per-patient alert runtime (step 3): decides with alert_logic, then delivers.
+
+Delivery modes:
+- off: nothing is evaluated or sent;
+- shadow: decisions are recorded on sensor.<patient>_alerts (and fired as
+  household_pill_watch_alert events) but nothing is sent - for comparing with
+  an existing setup before switching over;
+- live: decisions are sent to the patient's phone (notify.<notify target>),
+  with Taken / Skip actions handled here.
+
+Presence comes from the linked person's `in_zones`; a patient with no linked
+person is always treated as being in an alert zone (they are always nagged).
+"""
+
+from __future__ import annotations
+
+from collections import deque
+from datetime import datetime, timedelta
+from typing import Any
+
+from homeassistant.components.sensor import SensorEntity
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import Event, HomeAssistant, State, callback
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.event import (
+    async_track_state_change_event,
+    async_track_time_interval,
+)
+from homeassistant.util import dt as dt_util
+
+from .alert_logic import (
+    DoseAlertInput,
+    DoseAlertState,
+    Kind,
+    Presence,
+    closest_zone,
+    decide,
+)
+from .const import (
+    CONF_ALERT_ZONES,
+    CONF_CRITICAL,
+    CONF_DELIVERY,
+    CONF_NAG_INTERVAL,
+    CONF_NOTIFY,
+    CONF_PATIENT,
+    CONF_PERSON,
+    CONF_PHONE_DEVICE,
+    DEFAULT_ALERT_ZONES,
+    DEFAULT_CRITICAL,
+    DEFAULT_DELIVERY,
+    DEFAULT_NAG_INTERVAL,
+    DELIVERY_LIVE,
+    DELIVERY_OFF,
+    DOMAIN,
+    SERVICE_SKIP_TODAY,
+)
+
+DATA_ALERTS = f"{DOMAIN}_alerts"
+EVENT_ALERT = f"{DOMAIN}_alert"
+ACTION_TAKEN = "HPW_TAKEN:"
+ACTION_SKIP = "HPW_SKIP:"
+_TICK = timedelta(minutes=1)
+_RECENT = 20
+
+
+def _parse(value: Any) -> datetime | None:
+    return dt_util.parse_datetime(value) if isinstance(value, str) else None
+
+
+class PatientAlerts:
+    """Evaluates and delivers one patient's dose alerts."""
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        opts = entry.options
+        self.hass = hass
+        self.entry = entry
+        self.patient: str = entry.data[CONF_PATIENT]
+        self.delivery: str = opts.get(CONF_DELIVERY, DEFAULT_DELIVERY)
+        self.zones: list[str] = list(opts.get(CONF_ALERT_ZONES) or DEFAULT_ALERT_ZONES)
+        self.critical: bool = bool(opts.get(CONF_CRITICAL, DEFAULT_CRITICAL))
+        self.interval: int = int(opts.get(CONF_NAG_INTERVAL, DEFAULT_NAG_INTERVAL))
+        self.notify: str = str(opts.get(CONF_NOTIFY) or "").removeprefix("notify.")
+        self.person: str | None = opts.get(CONF_PERSON)
+        self.phone: str | None = opts.get(CONF_PHONE_DEVICE)
+        self.recent: deque[dict[str, Any]] = deque(maxlen=_RECENT)
+        self.sensor: SensorEntity | None = None
+        self._states: dict[str, DoseAlertState | None] = {}
+        self._dose_ids: list[str] = []
+        self._was_in_zone = True
+        self._arrived_at: datetime | None = None
+        self._unsubs: list = []
+
+    # --- lifecycle --------------------------------------------------------------
+
+    @callback
+    def start(self) -> None:
+        reg = er.async_get(self.hass)
+        self._dose_ids = [
+            e.entity_id
+            for e in er.async_entries_for_config_entry(reg, self.entry.entry_id)
+            if e.domain == "switch"
+            and not str(e.unique_id).endswith("_skip_next")
+            and "_pause_" not in str(e.unique_id)
+        ]
+        self._was_in_zone = self.in_zone()
+        self._unsubs.append(async_track_time_interval(self.hass, self._on_tick, _TICK))
+        if self._dose_ids:
+            self._unsubs.append(
+                async_track_state_change_event(
+                    self.hass, self._dose_ids, self._on_dose_change
+                )
+            )
+        if self.person:
+            self._unsubs.append(
+                async_track_state_change_event(
+                    self.hass, [self.person], self._on_person_change
+                )
+            )
+        self._unsubs.append(
+            self.hass.bus.async_listen(
+                "mobile_app_notification_action", self._on_action
+            )
+        )
+        self._evaluate()
+
+    @callback
+    def stop(self) -> None:
+        while self._unsubs:
+            self._unsubs.pop()()
+
+    # --- presence -----------------------------------------------------------------
+
+    def in_zone(self) -> bool:
+        """Is the patient in one of their alert zones? Unknown counts as yes, so
+        a presence glitch errs toward reminding rather than staying silent."""
+        if not self.person:
+            return True
+        state = self.hass.states.get(self.person)
+        if state is None or state.state in ("unknown", "unavailable"):
+            return True
+        zones = state.attributes.get("in_zones")
+        if zones is None:
+            zones = ["zone.home"] if state.state == "home" else []
+        return any(z in self.zones for z in zones)
+
+    def closest_zone_name(self) -> str | None:
+        zones = []
+        for zone_id in self.zones:
+            z = self.hass.states.get(zone_id)
+            if z is None:
+                continue
+            name = z.attributes.get("friendly_name") or zone_id.split(".", 1)[-1]
+            lat, lon = z.attributes.get("latitude"), z.attributes.get("longitude")
+            if lat is not None and lon is not None:
+                zones.append((name, float(lat), float(lon)))
+        lat = lon = None
+        tracker = self._phone_tracker()
+        if tracker is not None:
+            lat = tracker.attributes.get("latitude")
+            lon = tracker.attributes.get("longitude")
+        return closest_zone(lat, lon, zones) or "home"
+
+    def _phone_tracker(self) -> State | None:
+        if not self.phone:
+            return None
+        reg = er.async_get(self.hass)
+        for e in er.async_entries_for_device(reg, self.phone):
+            if e.domain == "device_tracker":
+                return self.hass.states.get(e.entity_id)
+        return None
+
+    # --- evaluation ---------------------------------------------------------------
+
+    @callback
+    def _on_tick(self, _now: datetime) -> None:
+        self._evaluate()
+
+    @callback
+    def _on_dose_change(self, _event: Event) -> None:
+        self._evaluate()
+
+    @callback
+    def _on_person_change(self, _event: Event) -> None:
+        now_in = self.in_zone()
+        if now_in and not self._was_in_zone:
+            self._arrived_at = dt_util.now()
+        self._was_in_zone = now_in
+        self._evaluate()
+
+    @callback
+    def _evaluate(self) -> None:
+        if self.delivery == DELIVERY_OFF:
+            return
+        now = dt_util.now()
+        presence = Presence(in_zone=self.in_zone(), arrived_at=self._arrived_at)
+        for entity_id in self._dose_ids:
+            state = self.hass.states.get(entity_id)
+            if state is None or state.attributes.get("medications") is None:
+                continue
+            attrs = state.attributes
+            dose = DoseAlertInput(
+                key=entity_id,
+                scheduled_at=_parse(attrs.get("scheduled_at")),
+                deadline_at=_parse(attrs.get("deadline_at")),
+                handled=state.state == "on" or bool(attrs.get("skipped_today")),
+                paused=bool(attrs.get("paused")),
+            )
+            kind, self._states[entity_id] = decide(
+                dose, presence, now, self.interval, self._states.get(entity_id)
+            )
+            if kind is not Kind.NONE:
+                self._deliver(kind, state, presence.in_zone)
+
+    @callback
+    def _deliver(self, kind: Kind, dose: State, in_zone: bool) -> None:
+        zone = self.closest_zone_name()
+        record = {
+            "time": dt_util.now().isoformat(timespec="seconds"),
+            "dose": dose.entity_id,
+            "kind": kind.value,
+            "in_zone": in_zone,
+            "zone": zone,
+        }
+        self.recent.appendleft(record)
+        self.hass.bus.async_fire(
+            EVENT_ALERT, {"patient": self.patient, "delivery": self.delivery, **record}
+        )
+        if self.sensor is not None and self.sensor.hass is not None:
+            self.sensor.async_write_ha_state()
+        if self.delivery == DELIVERY_LIVE and self.notify:
+            self.hass.async_create_task(
+                self.hass.services.async_call(
+                    "notify", self.notify, self._message(kind, dose, zone)
+                )
+            )
+
+    def _message(self, kind: Kind, dose: State, zone: str | None) -> dict[str, Any]:
+        tag = f"hpw_{dose.entity_id}"
+        if kind is Kind.CLEAR:
+            return {"message": "clear_notification", "data": {"tag": tag}}
+        attrs = dose.attributes
+        meds = attrs.get("medications") or "Your pills"
+        when = _parse(attrs.get("scheduled_at"))
+        fmt = "%H:%M" if attrs.get("time_format") == "24h" else "%-I:%M %p"
+        clock = when.strftime(fmt) if when else str(attrs.get("dose_time", ""))
+        data: dict[str, Any] = {"tag": tag, "group": DOMAIN}
+        actions = [
+            {"action": f"{ACTION_TAKEN}{dose.entity_id}", "title": "Taken"},
+            {"action": f"{ACTION_SKIP}{dose.entity_id}", "title": "Skip"},
+        ]
+        if kind is Kind.NAG:
+            data["actions"] = actions
+            if self.critical:
+                data["push"] = {
+                    "sound": {"name": "default", "critical": 1, "volume": 1.0},
+                    "interruption-level": "critical",
+                }
+                data.update({"ttl": 0, "priority": "high", "channel": "alarm_stream"})
+            else:
+                data["push"] = {"interruption-level": "time-sensitive"}
+            return {"title": f"💊 {meds}", "message": f"Due at {clock}.", "data": data}
+        if kind is Kind.NOTICE:
+            data["actions"] = actions
+            data["push"] = {"interruption-level": "active"}
+            where = zone or "home"
+            return {
+                "title": f"💊 {meds}",
+                "message": f"Due at {clock}. I'll remind you when you're back at {where}.",
+                "data": data,
+            }
+        data["push"] = {"interruption-level": "time-sensitive"}
+        return {
+            "title": f"Missed: {meds}",
+            "message": f"Was due at {clock}.",
+            "data": data,
+        }
+
+    # --- notification actions -------------------------------------------------------
+
+    @callback
+    def _on_action(self, event: Event) -> None:
+        action = str(event.data.get("action") or "")
+        for prefix in (ACTION_TAKEN, ACTION_SKIP):
+            if action.startswith(prefix):
+                entity_id = action[len(prefix) :]
+                if entity_id not in self._dose_ids:
+                    return
+                if prefix == ACTION_TAKEN:
+                    call = ("switch", "turn_on")
+                else:
+                    call = (DOMAIN, SERVICE_SKIP_TODAY)
+                self.hass.async_create_task(
+                    self.hass.services.async_call(
+                        *call, {"entity_id": entity_id}, blocking=True
+                    )
+                )
+                return
+
+
+class PatientAlertsSensor(SensorEntity):
+    """State = delivery mode; attributes = presence and recent decisions."""
+
+    _attr_should_poll = False
+    _attr_has_entity_name = True
+    _attr_icon = "mdi:bell-ring-outline"
+
+    def __init__(self, entry: ConfigEntry, alerts: PatientAlerts) -> None:
+        self._alerts = alerts
+        self._attr_name = "Alerts"
+        self._attr_unique_id = f"{entry.entry_id}_alerts"
+        self._attr_device_info = {
+            "identifiers": {(DOMAIN, entry.entry_id)},
+            "name": alerts.patient,
+            "manufacturer": "Household Pill Watch",
+        }
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self._alerts.sensor = self
+
+    async def async_will_remove_from_hass(self) -> None:
+        self._alerts.sensor = None
+
+    @property
+    def native_value(self) -> str:
+        return self._alerts.delivery
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {
+            "in_zone": self._alerts.in_zone(),
+            "closest_zone": self._alerts.closest_zone_name(),
+            "alert_zones": self._alerts.zones,
+            "critical": self._alerts.critical,
+            "recent": list(self._alerts.recent),
+        }

@@ -31,6 +31,7 @@ from homeassistant.helpers.event import (
 from homeassistant.helpers.storage import Store
 from homeassistant.util import slugify
 
+from .alerts import DATA_ALERTS, PatientAlertsSensor
 from .clock_sensors import clock_sensors
 from .clock_runtime import entity_local, entity_now, entity_track_patient_time
 from .const import (
@@ -101,6 +102,9 @@ async def async_setup_entry(
         entities.append(MedicationStreakSensor(entry, patient, doses, reset_time))
     # Fork: Local time / Time zone for a phone-linked patient.
     entities.extend(clock_sensors(hass, entry, patient))
+    alerts = hass.data.get(DATA_ALERTS, {}).get(entry.entry_id)
+    if alerts is not None:
+        entities.append(PatientAlertsSensor(entry, alerts))
     async_add_entities(entities)
 
 

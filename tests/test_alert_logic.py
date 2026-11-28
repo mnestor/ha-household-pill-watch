@@ -151,3 +151,28 @@ def test_new_day_starts_fresh():
         (at(20, 0, day=tomorrow), t_dose, HOME),
     ]
     assert run(steps) == [K.NAG, K.NAG]
+
+
+# --- closest_zone -----------------------------------------------------------------
+
+ZONES = [
+    ("Home", 39.1339, -77.2011),
+    ("Ocean Tower", 38.3366, -75.0849),
+]
+
+
+def test_closest_zone_picks_nearest():
+    # Out to dinner in Rockville: Home is closest.
+    assert al.closest_zone(39.0840, -77.1528, ZONES) == "Home"
+
+
+def test_closest_zone_at_the_beach():
+    assert al.closest_zone(38.40, -75.06, ZONES) == "Ocean Tower"
+
+
+def test_closest_zone_without_location_uses_first_zone():
+    assert al.closest_zone(None, None, ZONES) == "Home"
+
+
+def test_closest_zone_without_zones():
+    assert al.closest_zone(39.0, -77.0, []) is None

@@ -20,6 +20,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
+from .alerts import DATA_ALERTS, PatientAlerts
 from .clock_runtime import DATA_CLOCKS, async_notify_zone_change
 from .const import (
     CONF_DOSES,
@@ -50,7 +51,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up a patient entry."""
     # The clock must exist before the platforms, whose daily timers read it.
     await _async_setup_clock(hass, entry)
+    # Alerts (step 3): created before the platforms so the sensor platform can
+    # attach its Alerts sensor, started after so the dose switches exist.
+    alerts = PatientAlerts(hass, entry)
+    hass.data.setdefault(DATA_ALERTS, {})[entry.entry_id] = alerts
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    alerts.start()
+    entry.async_on_unload(alerts.stop)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     _check_supply_issues(hass, entry)
     return True
@@ -61,6 +68,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
         hass.data.get(DATA_CLOCKS, {}).pop(entry.entry_id, None)
+        hass.data.get(DATA_ALERTS, {}).pop(entry.entry_id, None)
     return unloaded
 
 

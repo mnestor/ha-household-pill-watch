@@ -115,6 +115,7 @@ def load_entities(*platforms):
         async_track_time_change=_register,
         async_track_time_interval=_register,
         async_track_point_in_utc_time=_register,
+        async_track_state_change_event=_register,
     )
     module(
         "homeassistant.helpers.dispatcher",
