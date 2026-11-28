@@ -8,12 +8,12 @@ from __future__ import annotations
 
 from datetime import datetime, time as dtime, timedelta
 
-import homeassistant.util.dt as dt_util
 from homeassistant.components.calendar import CalendarEntity, CalendarEvent
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from .clock_runtime import entity_now, entity_tz
 from .const import (
     CONF_DOSES,
     CONF_MEDS,
@@ -70,7 +70,7 @@ class MedicationCalendar(CalendarEntity):
             while day <= end.date():
                 if is_due(dose, day):
                     ev_start = datetime.combine(
-                        day, dtime(hour, minute), tzinfo=dt_util.DEFAULT_TIME_ZONE
+                        day, dtime(hour, minute), tzinfo=entity_tz(self)
                     )
                     ev_end = ev_start + _EVENT_LENGTH
                     if ev_end > start and ev_start < end:
@@ -84,7 +84,7 @@ class MedicationCalendar(CalendarEntity):
     @property
     def event(self) -> CalendarEvent | None:
         """The current or next scheduled dose."""
-        now = dt_util.now()
+        now = entity_now(self)
         upcoming = self._build_events(now, now + _NEXT_HORIZON)
         return upcoming[0] if upcoming else None
 

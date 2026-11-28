@@ -10,11 +10,13 @@ from homeassistant import config_entries
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import (
     config_validation as cv,
+    device_registry as dr,
     entity_registry as er,
     selector,
 )
 from homeassistant.util import dt as dt_util, slugify
 
+from .patient_clock import phone_devices_for_person
 from .const import (
     CONF_ANCHOR_DATE,
     CONF_CYCLE_OFF,
@@ -41,6 +43,8 @@ from .const import (
     CONF_NAG_MINUTES,
     CONF_NOTIFY,
     CONF_PATIENT,
+    CONF_PERSON,
+    CONF_PHONE_DEVICE,
     CONF_PATIENT_TYPE,
     CONF_PAUSE_SWITCHES,
     CONF_PLAN_VIEW,
@@ -341,6 +345,33 @@ def _amount_selector() -> selector.NumberSelector:
     )
 
 
+def _person_selector() -> selector.EntitySelector:
+    """Fork: optional link to a Home Assistant person."""
+    return selector.EntitySelector(selector.EntitySelectorConfig(domain="person"))
+
+
+def _person_phones(hass: HomeAssistant, person: str) -> list[str]:
+    """Fork: device ids of the person's Mobile App devices, in tracker order."""
+    state = hass.states.get(person)
+    trackers = state.attributes.get("device_trackers") if state else None
+    return phone_devices_for_person(trackers, er.async_get(hass).entities.values())
+
+
+def _phone_selector(hass: HomeAssistant, devices: list[str]) -> selector.SelectSelector:
+    """Fork: dropdown of a person's phones, labelled with their device names."""
+    registry = dr.async_get(hass)
+    options = []
+    for device_id in devices:
+        device = registry.async_get(device_id)
+        label = (device.name_by_user or device.name) if device else None
+        options.append({"value": device_id, "label": label or device_id})
+    return selector.SelectSelector(
+        selector.SelectSelectorConfig(
+            options=options, mode=selector.SelectSelectorMode.DROPDOWN
+        )
+    )
+
+
 class MedicationReminderConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Initial flow: one config entry per patient (pet or person)."""
 
@@ -355,19 +386,16 @@ class MedicationReminderConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             patient = user_input[CONF_PATIENT].strip()
             await self.async_set_unique_id(patient.lower())
             self._abort_if_unique_id_configured()
-            return self.async_create_entry(
-                title=patient,
-                data={CONF_PATIENT: patient},
-                options={
-                    CONF_DOSES: [],
-                    CONF_PATIENT_TYPE: user_input[CONF_PATIENT_TYPE],
-                    CONF_NOTIFY: str(user_input[CONF_NOTIFY]).removeprefix("notify."),
-                    CONF_RESET_TIME: DEFAULT_RESET_TIME,
-                    CONF_NAG_MINUTES: DEFAULT_NAG_MINUTES,
-                    CONF_NAG_INTERVAL: DEFAULT_NAG_INTERVAL,
-                    CONF_TIME_FORMAT: DEFAULT_TIME_FORMAT,
-                },
-            )
+            self._user_input = {**user_input, CONF_PATIENT: patient}
+            person = user_input.get(CONF_PERSON)
+            if not person:
+                return self._create_patient(None)
+            self._phones = _person_phones(self.hass, person)
+            if len(self._phones) == 1:
+                return self._create_patient(self._phones[0])
+            if self._phones:
+                return await self.async_step_phone()
+            errors["base"] = "no_phone"
         schema = vol.Schema(
             {
                 vol.Required(CONF_PATIENT): str,
@@ -375,9 +403,51 @@ class MedicationReminderConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     CONF_PATIENT_TYPE, default=DEFAULT_PATIENT_TYPE
                 ): _type_selector(),
                 vol.Required(CONF_NOTIFY): _notify_selector(self.hass),
+                vol.Optional(CONF_PERSON): _person_selector(),
             }
         )
+        if user_input is not None:
+            schema = self.add_suggested_values_to_schema(schema, user_input)
         return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
+
+    async def async_step_phone(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Fork: pick which of the person's phones the doses follow."""
+        if user_input is not None:
+            return self._create_patient(user_input[CONF_PHONE_DEVICE])
+        return self.async_show_form(
+            step_id="phone",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_PHONE_DEVICE): _phone_selector(
+                        self.hass, self._phones
+                    )
+                }
+            ),
+        )
+
+    def _create_patient(self, phone: str | None) -> config_entries.ConfigFlowResult:
+        """Create the patient entry (upstream's options, plus the fork's link)."""
+        user_input = self._user_input
+        patient = user_input[CONF_PATIENT]
+        link: dict[str, Any] = {}
+        if phone:
+            link = {CONF_PERSON: user_input[CONF_PERSON], CONF_PHONE_DEVICE: phone}
+        return self.async_create_entry(
+            title=patient,
+            data={CONF_PATIENT: patient},
+            options={
+                **link,
+                CONF_DOSES: [],
+                CONF_PATIENT_TYPE: user_input[CONF_PATIENT_TYPE],
+                CONF_NOTIFY: str(user_input[CONF_NOTIFY]).removeprefix("notify."),
+                CONF_RESET_TIME: DEFAULT_RESET_TIME,
+                CONF_NAG_MINUTES: DEFAULT_NAG_MINUTES,
+                CONF_NAG_INTERVAL: DEFAULT_NAG_INTERVAL,
+                CONF_TIME_FORMAT: DEFAULT_TIME_FORMAT,
+            },
+        )
 
     @staticmethod
     @callback
@@ -402,8 +472,65 @@ class MedicationReminderOptionsFlow(config_entries.OptionsFlow):
         """Top menu, grouped into submenus to keep it short."""
         return self.async_show_menu(
             step_id="init",
-            menu_options=["doses", "supplies", "med_details", "settings"],
+            menu_options=["doses", "supplies", "med_details", "settings", "link"],
         )
+
+    async def async_step_link(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Fork: link (or unlink) the patient to a person and their phone."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            person = user_input.get(CONF_PERSON)
+            if not person:
+                return self._save_link(None, None)
+            self._link_person = person
+            self._phones = _person_phones(self.hass, person)
+            if len(self._phones) == 1:
+                return self._save_link(person, self._phones[0])
+            if self._phones:
+                return await self.async_step_link_phone()
+            errors["base"] = "no_phone"
+        schema = self.add_suggested_values_to_schema(
+            vol.Schema({vol.Optional(CONF_PERSON): _person_selector()}),
+            (
+                {CONF_PERSON: self._entry.options.get(CONF_PERSON)}
+                if user_input is None
+                else user_input
+            ),
+        )
+        return self.async_show_form(step_id="link", data_schema=schema, errors=errors)
+
+    async def async_step_link_phone(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Fork: pick which of the person's phones the doses follow."""
+        if user_input is not None:
+            return self._save_link(self._link_person, user_input[CONF_PHONE_DEVICE])
+        schema = self.add_suggested_values_to_schema(
+            vol.Schema(
+                {
+                    vol.Required(CONF_PHONE_DEVICE): _phone_selector(
+                        self.hass, self._phones
+                    )
+                }
+            ),
+            {CONF_PHONE_DEVICE: self._entry.options.get(CONF_PHONE_DEVICE)},
+        )
+        return self.async_show_form(step_id="link_phone", data_schema=schema)
+
+    def _save_link(
+        self, person: str | None, phone: str | None
+    ) -> config_entries.ConfigFlowResult:
+        options = {
+            k: v
+            for k, v in self._entry.options.items()
+            if k not in (CONF_PERSON, CONF_PHONE_DEVICE)
+        }
+        if person and phone:
+            options[CONF_PERSON] = person
+            options[CONF_PHONE_DEVICE] = phone
+        return self.async_create_entry(title="", data=options)
 
     async def async_step_doses(
         self, user_input: dict[str, Any] | None = None
@@ -1267,7 +1394,9 @@ class MedicationReminderOptionsFlow(config_entries.OptionsFlow):
                 vol.Required(
                     CONF_NAG_MINUTES,
                     default=opts.get(CONF_NAG_MINUTES, DEFAULT_NAG_MINUTES),
-                ): _minutes_selector(5, 240),
+                ): _minutes_selector(
+                    5, 720
+                ),  # fork: window up to 12 hours
                 vol.Required(
                     CONF_NAG_INTERVAL,
                     default=opts.get(CONF_NAG_INTERVAL, DEFAULT_NAG_INTERVAL),

@@ -22,12 +22,12 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import (
-    async_track_time_change,
     async_track_time_interval,
 )
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.util import slugify
 
+from .clock_runtime import entity_local, entity_now, entity_track_patient_time
 from .const import (
     CONF_DOSES,
     CONF_MEDS,
@@ -121,7 +121,7 @@ class _DoseLookupMixin:
         """The current medication day, bounded by the daily reset time rather
         than midnight. Before today's reset boundary we are still on the
         previous day, so a late dose stays "today's"."""
-        return med_day(dt_util.now(), self._reset_time)
+        return med_day(entity_now(self), self._reset_time)
 
     def _todays_doses(self) -> list:
         """This patient's doses scheduled for the current medication day.
@@ -247,7 +247,7 @@ class NeedsAttentionBinarySensor(_DoseLookupMixin, BinarySensorEntity):
         stays overdue past midnight until the daily reset."""
         from .const import DEFAULT_NAG_MINUTES
 
-        now = dt_util.now()
+        now = entity_now(self)
         day = self._med_day()
         overdue: list = []
         for s in self._todays_doses():
@@ -270,7 +270,7 @@ class NeedsAttentionBinarySensor(_DoseLookupMixin, BinarySensorEntity):
                 if due is None:
                     overdue.append(s)
                     continue
-                if now >= dt_util.as_local(due) + timedelta(minutes=int(nag)):
+                if now >= entity_local(self, due) + timedelta(minutes=int(nag)):
                     overdue.append(s)
                 continue
             dose_time = s.attributes.get("dose_time")
@@ -457,7 +457,7 @@ class DoseGuardBinarySensor(RestoreEntity, BinarySensorEntity):
         }
 
     def _period_key(self) -> str:
-        return med_day(dt_util.now(), self._reset_time).isoformat()
+        return med_day(entity_now(self), self._reset_time).isoformat()
 
     def _roll(self) -> None:
         cur = self._period_key()
@@ -467,14 +467,14 @@ class DoseGuardBinarySensor(RestoreEntity, BinarySensorEntity):
 
     @property
     def is_on(self) -> bool:
-        now = dt_util.now()
+        now = entity_now(self)
         return dose_too_soon(
             self._last_taken, self._min_interval, now
         ) or dose_over_cap(self._count, self._max_per_day)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        now = dt_util.now()
+        now = entity_now(self)
         allowed = next_dose_allowed(self._last_taken, self._min_interval)
         return {
             "patient": self._patient,
@@ -511,9 +511,7 @@ class DoseGuardBinarySensor(RestoreEntity, BinarySensorEntity):
         )
         h, m, s = reset_hms(self._reset_time)
         self.async_on_remove(
-            async_track_time_change(
-                self.hass, self._on_reset, hour=h, minute=m, second=s
-            )
+            entity_track_patient_time(self, self._on_reset, hour=h, minute=m, second=s)
         )
         # Re-check on a timer so "too soon" clears once the interval elapses.
         self.async_on_remove(
@@ -529,8 +527,8 @@ class DoseGuardBinarySensor(RestoreEntity, BinarySensorEntity):
         ):
             return
         self._roll()
-        when = dt_util.parse_datetime(data.get("logged_at") or "") or dt_util.now()
-        self._last_taken = dt_util.as_local(when)
+        when = dt_util.parse_datetime(data.get("logged_at") or "") or entity_now(self)
+        self._last_taken = entity_local(self, when)
         self._count += 1
         self.async_write_ha_state()
 

@@ -43,10 +43,11 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import CoreState, Event, HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.event import async_call_later, async_track_time_change
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.util import slugify
 
+from .clock_runtime import entity_local, entity_now, entity_track_patient_time
 from .const import (
     CONF_ASK_UNITS,
     CONF_PLAN_VIEW,
@@ -263,7 +264,7 @@ class MedicationSupplyNumber(NumberEntity, RestoreEntity):
             return None
         per_day = per_week / 7.0
         days_left = left / per_day
-        runout = dt_util.now() + timedelta(days=days_left)
+        runout = entity_now(self) + timedelta(days=days_left)
         return runout.date().isoformat()
 
     async def async_added_to_hass(self) -> None:
@@ -373,7 +374,7 @@ class MedicationSupplyNumber(NumberEntity, RestoreEntity):
         un-marked. Only restores if this supply actually decremented for that
         dose today; the daily reset does not fire this event."""
         entity_id = event.data.get("entity_id")
-        date_str = med_day(dt_util.now(), self._reset_time).isoformat()
+        date_str = med_day(entity_now(self), self._reset_time).isoformat()
         if self._consumed.get(entity_id) == date_str:
             del self._consumed[entity_id]
             # Restore exactly what was removed; default 0 (never guess an amount)
@@ -469,14 +470,14 @@ class MedicationSupplyNumber(NumberEntity, RestoreEntity):
             return None
         if med_skipped(attrs.get("skipped"), self._med):
             return None
-        day = med_day(dt_util.now(), self._reset_time)
+        day = med_day(entity_now(self), self._reset_time)
         if not in_schedule_window(attrs, day):
             return None
         if check_given_day:
             given_at = dt_util.parse_datetime(attrs.get("given_at") or "")
             if (
                 given_at is not None
-                and med_day(dt_util.as_local(given_at), self._reset_time) != day
+                and med_day(entity_local(self, given_at), self._reset_time) != day
             ):
                 return None
         return day.isoformat()
@@ -646,8 +647,8 @@ class MedicationPlanOffsetNumber(RestoreEntity, NumberEntity):
                 pass
         # Back to today (offset 0) at midnight, so the default is always today.
         self.async_on_remove(
-            async_track_time_change(
-                self.hass, self._reset_to_today, hour=0, minute=0, second=0
+            entity_track_patient_time(
+                self, self._reset_to_today, hour=0, minute=0, second=0
             )
         )
 

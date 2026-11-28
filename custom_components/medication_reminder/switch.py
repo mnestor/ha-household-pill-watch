@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import homeassistant.util.dt as dt_util
@@ -18,11 +18,22 @@ from homeassistant.helpers import (
     entity_registry as er,
 )
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.event import async_track_time_change
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.restore_state import ExtraStoredData, RestoreEntity
 from homeassistant.helpers.storage import Store
 from homeassistant.util import slugify
 
+from .clock_runtime import (
+    async_track_patient_time,
+    entity_local,
+    entity_now,
+    entity_on_zone_change,
+    entity_entry_id,
+    get_clock,
+)
+from .dose_logic import DoseSlot, deadline_at, is_missed
+from .skip_next import SkipNextSwitch
+from .patient_clock import resolve_scheduled_at
 from .const import (
     CONF_ANCHOR_DATE,
     CONF_ASK_UNITS,
@@ -71,6 +82,7 @@ from .const import (
     clamp_snooze_minutes,
     expand_doses,
     is_due,
+    med_day,
     normalize_skipped,
     relative_count,
     relative_due_at,
@@ -99,6 +111,10 @@ class _DoseExtraData(ExtraStoredData):
 # revert the dose to "not given", a double-dose risk. This store is written on
 # every mark/un-mark/reset, so the given state survives those too.
 _STORAGE_VERSION = 1
+
+
+# Fork: how often a phone-linked patient's dose switches refresh scheduled_at.
+_SCHEDULE_REFRESH = timedelta(minutes=1)
 
 
 def _given_store(hass: HomeAssistant, entry_id: str) -> Store:
@@ -164,6 +180,10 @@ async def async_setup_entry(
             pause_switch = MedicationDosePauseSwitch(entry, patient, dose, dose_switch)
             dose_switch.register_pause_switch(pause_switch)
             entities.append(pause_switch)
+    # Fork: one Skip-next switch per patient with scheduled doses.
+    skip_next = SkipNextSwitch(entry, patient, dose_switches) if dose_switches else None
+    if skip_next is not None:
+        entities.append(skip_next)
     async_add_entities(entities)
 
     # mark_given service: the plain toggle is "Take Now"; this records a dose
@@ -211,10 +231,18 @@ async def async_setup_entry(
             entity.reset_given()
         # One disk write for the whole reset, not one per dose.
         hass.async_create_task(_save_given())
+        if skip_next is not None:
+            # A skip aimed at the new day applies right after it starts.
+            hass.async_create_task(skip_next.async_apply_pending())
 
     entry.async_on_unload(
-        async_track_time_change(
-            hass, _reset_all, hour=reset_hour, minute=reset_minute, second=0
+        async_track_patient_time(
+            hass,
+            entry.entry_id,
+            _reset_all,
+            hour=reset_hour,
+            minute=reset_minute,
+            second=0,
         )
     )
 
@@ -249,6 +277,8 @@ class MedicationDoseSwitch(SwitchEntity, RestoreEntity):
         # so a med stays paused across days until the toggle is switched back.
         self._pause_enabled = pause_enabled
         self._paused: bool = False
+        # Fork: (medication day, scheduled moment) once that day's dose was due.
+        self._frozen_due: tuple[date, datetime] | None = None
         self._pause_switch: SwitchEntity | None = None
         self._patient = patient
         self._patient_type = patient_type
@@ -366,7 +396,111 @@ class MedicationDoseSwitch(SwitchEntity, RestoreEntity):
 
     def _scheduled_today(self) -> bool:
         """Whether this dose is due today, honouring its schedule type."""
-        return is_due(self._schedule_attrs(), dt_util.now().date())
+        return is_due(self._schedule_attrs(), entity_now(self).date())
+
+    def _scheduled_at(self) -> str | None:
+        """Today's dose moment as ISO (see _scheduled_dt)."""
+        when = self._scheduled_dt()
+        return when.isoformat() if when is not None else None
+
+    def _deadline_iso(self) -> str | None:
+        when = deadline_at(self._scheduled_dt(), self._nag_minutes)
+        return when.isoformat() if when is not None else None
+
+    def _missed(self) -> bool:
+        return is_missed(
+            self._scheduled_dt(),
+            self._nag_minutes,
+            entity_now(self),
+            handled=bool(self._attr_is_on or self._skipped_today),
+            paused=self._paused,
+        )
+
+    def skip_slot(self, today: date) -> DoseSlot | None:
+        """Fork: this dose as a candidate for the patient's Skip-next switch."""
+        if self._schedule_type == SCHEDULE_PRN or (
+            self._relative and int(self._position or 0) > 0
+        ):
+            return None
+        try:
+            hour, minute = (int(p) for p in str(self._time).split(":")[:2])
+        except (ValueError, TypeError):
+            return None
+        attrs = self._schedule_attrs()
+        due_today = is_due(attrs, today)
+        return DoseSlot(
+            key=str(self._attr_unique_id),
+            hour=hour,
+            minute=minute,
+            due_today=due_today,
+            due_tomorrow=is_due(attrs, today + timedelta(days=1)),
+            handled=bool(self._attr_is_on or self._skipped_today),
+            paused=self._paused,
+            scheduled_at=self._scheduled_dt() if due_today else None,
+        )
+
+    async def async_unskip_today(self) -> None:
+        """Fork: undo a skip (Skip-next cancelled before the dose was due)."""
+        if not self._skipped_today:
+            return
+        self._skipped_today = False
+        await self._save_given()
+        self.async_write_ha_state()
+
+    def _scheduled_dt(self) -> datetime | None:
+        """Today's fixed-time dose as an exact moment (aware datetime).
+
+        Built from the zone-free dose_time and the patient's current zone, so
+        automations compare now() against it with no zone logic of their own.
+        Follows the patient's zone until due, then frozen for the day (see
+        resolve_scheduled_at). None for PRN doses, relative legs (they use
+        due_at) and doses not scheduled on the current medication day.
+        """
+        if self._schedule_type == SCHEDULE_PRN or (
+            self._relative and int(self._position or 0) > 0
+        ):
+            return None
+        try:
+            hour, minute = (int(p) for p in str(self._time).split(":")[:2])
+        except (ValueError, TypeError):
+            return None
+        now = entity_now(self)
+        day = med_day(now, self._reset_time)
+        if not is_due(self._schedule_attrs(), day):
+            return None
+        when, self._frozen_due = resolve_scheduled_at(
+            day, hour, minute, now.tzinfo, now, self._frozen_due
+        )
+        return when
+
+    @callback
+    def _track_patient_clock(self) -> None:
+        """Keep scheduled_at current for a patient with their own clock: rewrite
+        the state when their zone changes, and every minute so the freeze is
+        recorded at the due moment. HA drops writes that change nothing."""
+        if get_clock(self.hass, entity_entry_id(self)) is None:
+            return
+        self.async_on_remove(entity_on_zone_change(self, self._refresh_schedule))
+        self.async_on_remove(
+            async_track_time_interval(
+                self.hass, self._refresh_schedule, _SCHEDULE_REFRESH
+            )
+        )
+
+    @callback
+    def _refresh_schedule(self, *_args: Any) -> None:
+        self.async_write_ha_state()
+
+    def _restore_scheduled(self, attrs: dict[str, Any]) -> None:
+        """Restore a freeze across a restart, so a dose that was already due
+        before the restart does not move if the zone changed meanwhile."""
+        try:
+            day = date.fromisoformat(str(attrs.get("scheduled_frozen")))
+            when = datetime.fromisoformat(str(attrs.get("scheduled_at")))
+        except (TypeError, ValueError):
+            return
+        if when.tzinfo is not None:
+            self._frozen_due = (day, when)
 
     def _relative_due_at(self) -> str | None:
         """When this relative leg is due: the previous dose in the chain's actual
@@ -428,6 +562,16 @@ class MedicationDoseSwitch(SwitchEntity, RestoreEntity):
             "relative_offset_hours": self._offset_hours,
             "due_at": self._relative_due_at(),
             "scheduled_today": self._scheduled_today(),
+            # Fork: today's dose as an exact moment in the patient's zone; see
+            # _scheduled_at(). `scheduled_frozen` is the day it froze on (once due).
+            "scheduled_at": self._scheduled_at(),
+            # Fork: the latest the dose can be taken (scheduled_at + nag_minutes)
+            # and whether that has passed with the dose neither given nor skipped.
+            "deadline_at": self._deadline_iso(),
+            "missed": self._missed(),
+            "scheduled_frozen": (
+                self._frozen_due[0].isoformat() if self._frozen_due else None
+            ),
             "skipped": self._skipped,
             "skipped_today": self._skipped_today,
             "snooze_until": self._snooze_until,
@@ -526,6 +670,9 @@ class MedicationDoseSwitch(SwitchEntity, RestoreEntity):
         # resumes every dose rather than stranding one paused with no toggle.
         if self._pause_enabled and last_state is not None:
             self._paused = bool(last_state.attributes.get("paused"))
+        if last_state is not None:
+            self._restore_scheduled(dict(last_state.attributes))
+        self._track_patient_clock()
         # Migration: a dose marked given under a pre-store version is not in the
         # store yet. Seed it now so it is crash-safe without waiting for a re-mark.
         if self._attr_is_on and self._attr_unique_id not in self._given_state:
@@ -589,9 +736,9 @@ class MedicationDoseSwitch(SwitchEntity, RestoreEntity):
         self._skipped_today = False
         self._snooze_until = None
         if given_at is not None:
-            self._given_at = dt_util.as_local(given_at).isoformat()
+            self._given_at = entity_local(self, given_at).isoformat()
         elif not was_on:
-            self._given_at = dt_util.now().isoformat()
+            self._given_at = entity_now(self).isoformat()
         if not was_on:
             self._skipped = normalize_skipped(skipped)
             # The amount this mark used: an explicit units value wins, else the
@@ -615,7 +762,7 @@ class MedicationDoseSwitch(SwitchEntity, RestoreEntity):
         """Announce a dose was marked given, for companion automations."""
         # Use the give-time (now for a plain tap, or the specified time) so the
         # early-dose warning and scheduled-today flag reflect when it was taken.
-        when = dt_util.parse_datetime(self._given_at or "") or dt_util.now()
+        when = dt_util.parse_datetime(self._given_at or "") or entity_now(self)
         minutes_early: int | None = None
         # A relative leg has no fixed clock time (its due shifts with the previous
         # dose), so an early/late figure against the anchor would be meaningless.
@@ -694,7 +841,7 @@ class MedicationDoseSwitch(SwitchEntity, RestoreEntity):
         an already-given dose is a no-op in effect, since a given dose is not
         reminded; the daily reset and marking given both clear it.
         """
-        until = dt_util.now() + timedelta(minutes=clamp_snooze_minutes(minutes))
+        until = entity_now(self) + timedelta(minutes=clamp_snooze_minutes(minutes))
         self._snooze_until = until.isoformat()
         self.async_write_ha_state()
         self.hass.bus.async_fire(

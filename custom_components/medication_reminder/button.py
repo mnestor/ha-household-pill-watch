@@ -16,7 +16,6 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-import homeassistant.util.dt as dt_util
 import voluptuous as vol
 from homeassistant.components.button import ButtonEntity
 from homeassistant.config_entries import ConfigEntry
@@ -29,6 +28,7 @@ from homeassistant.helpers import (
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import slugify
 
+from .clock_runtime import entity_local, entity_now
 from .const import (
     CONF_DOSES,
     CONF_DOSE_UNITS,
@@ -47,6 +47,9 @@ from .const import (
     EVENT_DOSE_LOGGED,
     EVENT_SUPPLY_REFILL,
     SCHEDULE_PRN,
+    SCHEDULE_RELATIVE,
+    SERVICE_SKIP_TODAY,
+    CONF_PERSON,
     SERVICE_LOG_DOSE,
     SERVICE_MARK_GIVEN,
     partial_skip_meds,
@@ -97,6 +100,17 @@ async def async_setup_entry(
                 entities.append(
                     MedicationDoseSkipButton(entry, patient, time, meds, med)
                 )
+    # Fork: a Skip button per scheduled dose for a person-linked patient, so a
+    # watch notification (entity-action buttons only) can skip the dose.
+    if entry.options.get(CONF_PERSON):
+        entities.extend(
+            MedicationDoseSkipTodayButton(
+                entry, patient, str(dose[CONF_TIME])[:5], str(dose[CONF_MEDS])
+            )
+            for dose in doses
+            if (dose.get(CONF_SCHEDULE_TYPE) or "")
+            not in (SCHEDULE_PRN, SCHEDULE_RELATIVE)
+        )
     async_add_entities(entities)
 
     # Service to log a PRN dose at a specified time (the "Specify Time" counterpart
@@ -200,7 +214,7 @@ class MedicationLogDoseButton(ButtonEntity):
         carried on the event as `logged_at` (ISO), which the "last taken" sensor
         reads.
         """
-        when = dt_util.as_local(taken_at) if taken_at else dt_util.now()
+        when = entity_local(self, taken_at) if taken_at else entity_now(self)
         self.hass.bus.async_fire(
             EVENT_DOSE_LOGGED,
             {
@@ -275,4 +289,37 @@ class MedicationDoseSkipButton(ButtonEntity):
             SERVICE_MARK_GIVEN,
             {"entity_id": parent_eid, "skipped": [self._skip_med]},
             blocking=True,
+        )
+
+
+class MedicationDoseSkipTodayButton(ButtonEntity):
+    """Fork: skip one scheduled dose for today (its skip_today), as a button.
+
+    Wrist Assistant notification buttons can only act on entities, so this is
+    what a watch's Skip button presses. Taken needs no button: pressing the dose
+    switch itself (off -> on) marks it given.
+    """
+
+    _attr_has_entity_name = True
+    _attr_icon = "mdi:debug-step-over"
+
+    def __init__(self, entry: ConfigEntry, patient: str, time: str, meds: str) -> None:
+        base = slugify(time + "_" + meds)
+        self._parent_unique_id = f"{entry.entry_id}_{base}"
+        self._attr_name = f"Skip {time} ({meds})"
+        self._attr_unique_id = f"{entry.entry_id}_skiptoday_{base}"
+        self._attr_device_info = {
+            "identifiers": {(DOMAIN, entry.entry_id)},
+            "name": patient,
+            "manufacturer": "Medication Reminder",
+        }
+
+    async def async_press(self) -> None:
+        parent = er.async_get(self.hass).async_get_entity_id(
+            "switch", DOMAIN, self._parent_unique_id
+        )
+        if not parent:
+            return
+        await self.hass.services.async_call(
+            DOMAIN, SERVICE_SKIP_TODAY, {"entity_id": parent}, blocking=True
         )

@@ -98,7 +98,7 @@ action:
             paused: "{{ state_attr(ent, 'paused') | default(false, true) }}"
             scheduled: "{{ ((today in days) if state_attr(ent, 'scheduled_today') is none else state_attr(ent, 'scheduled_today')) and not paused }}"
             notify_service: "{{ state_attr(ent, 'notify_service') or default_notify }}"
-            nag_minutes: "{{ state_attr(ent, 'nag_minutes') | int(45) }}"
+            nag_minutes: "{{ state_attr(ent, 'nag_minutes') | int(240) }}"
             nag_interval: "{{ state_attr(ent, 'nag_interval') | int(15) }}"
             snooze_until: "{{ state_attr(ent, 'snooze_until') }}"
             # Relative / interval chain: a leg (chain_position > 0) is timed off
@@ -113,10 +113,19 @@ action:
             # The time this dose is judged from: its due_at when it is a due
             # relative leg, else its fixed clock time. A snooze ("remind me
             # later") pushes the whole nag/missed window out past the snooze.
-            base_ts: "{{ as_timestamp(due_at) if due_at else as_timestamp(today_at(dtime)) }}"
+            # Fork: scheduled_at is the fixed dose as an exact moment in the
+            # patient's own zone (it follows their phone), so it is used ahead of
+            # today_at(dtime), which would be Home Assistant's zone.
+            scheduled_at: "{{ state_attr(ent, 'scheduled_at') }}"
+            base_ts: "{{ as_timestamp(due_at) if due_at else (as_timestamp(scheduled_at) if scheduled_at else as_timestamp(today_at(dtime))) }}"
             ref_ts: "{{ [base_ts, (as_timestamp(snooze_until) if snooze_until else 0)] | max }}"
             mins_since: "{{ (as_timestamp(now()) - ref_ts) / 60 }}"
-            clock: "{{ (base_ts | timestamp_custom('%H:%M')) if state_attr(ent, 'time_format') == '24h' else (base_ts | timestamp_custom('%I:%M %p')).lstrip('0') }}"
+            # Shown in the patient's zone: format the ISO moment itself (it keeps
+            # its offset) rather than the timestamp, which would render in HA's.
+            clock: >-
+              {% set d = due_at or scheduled_at %}
+              {% set dt = as_datetime(d) if d else today_at(dtime) %}
+              {{ dt.strftime('%H:%M') if state_attr(ent, 'time_format') == '24h' else dt.strftime('%I:%M %p').lstrip('0') }}
             # Relative legs are never grouped; each is its own notification.
             groupable: "{{ group_reminders and not is_relative }}"
             reminder_due: "{{ scheduled and not handled and not pending and mins_since >= 0 and mins_since < nag_minutes and (mins_since % nag_interval) < 5 }}"
@@ -135,9 +144,10 @@ action:
               {% set th = (t.state == 'on') or (ta.skipped_today | default(false, true)) or (ta.paused | default(false, true)) %}
               {% set tsch = (today in (ta.days or week)) if ta.scheduled_today is none else ta.scheduled_today %}
               {% set tsu = ta.snooze_until %}
-              {% set tref = [as_timestamp(today_at(dtime)), (as_timestamp(tsu) if tsu else 0)] | max %}
+              {% set tbase = as_timestamp(ta.scheduled_at) if ta.scheduled_at else as_timestamp(today_at(dtime)) %}
+              {% set tref = [tbase, (as_timestamp(tsu) if tsu else 0)] | max %}
               {% set tmins = (as_timestamp(now()) - tref) / 60 %}
-              {% set tnagm = ta.nag_minutes | int(45) %}
+              {% set tnagm = ta.nag_minutes | int(240) %}
               {% set tnagi = ta.nag_interval | int(15) %}
               {% if tsch and not th and tmins >= 0 and tmins < tnagm and (tmins % tnagi) < 5 %}
               {% set ns.l = ns.l + [t.entity_id.split('.')[1]] %}

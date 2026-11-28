@@ -33,6 +33,10 @@ CONF_EXTRA_TIMES = "additional_times"
 CONF_MEDS = "meds"
 CONF_DAYS = "days"
 CONF_NOTIFY = "notify"
+# Fork: link a patient to a Home Assistant person and one of their phones, whose
+# reported time zone the patient's doses follow (see patient_clock.py).
+CONF_PERSON = "person"
+CONF_PHONE_DEVICE = "phone_device"
 CONF_RESET_TIME = "reset_time"
 CONF_NAG_MINUTES = "nag_minutes"
 CONF_NAG_INTERVAL = "nag_interval"
@@ -123,7 +127,7 @@ DEFAULT_MONTH_DAYS = [1]
 DEFAULT_RELATIVE_OFFSET_HOURS = 6.0
 DEFAULT_RELATIVE_COUNT = 2
 DEFAULT_RESET_TIME = "00:01:00"
-DEFAULT_NAG_MINUTES = 45
+DEFAULT_NAG_MINUTES = 240  # fork: latest-dose window, 4 hours (upstream 45)
 DEFAULT_NAG_INTERVAL = 15
 DEFAULT_TIME_FORMAT = "12h"
 DEFAULT_SKIP_BUTTONS = False

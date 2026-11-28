@@ -72,6 +72,8 @@ def load_entities(*platforms):
         now=lambda: datetime(2026, 6, 1, 14, tzinfo=timezone.utc),
         parse_datetime=lambda value: datetime.fromisoformat(value) if value else None,
         as_local=lambda value: value,
+        utcnow=lambda: datetime(2026, 6, 1, 14, tzinfo=timezone.utc),
+        DEFAULT_TIME_ZONE=timezone.utc,
     )
     module("homeassistant.components")
     for name, class_name in (
@@ -112,6 +114,12 @@ def load_entities(*platforms):
         async_call_later=_register,
         async_track_time_change=_register,
         async_track_time_interval=_register,
+        async_track_point_in_utc_time=_register,
+    )
+    module(
+        "homeassistant.helpers.dispatcher",
+        async_dispatcher_connect=_register,
+        async_dispatcher_send=lambda *args, **kwargs: None,
     )
     module(
         "homeassistant.helpers.restore_state",

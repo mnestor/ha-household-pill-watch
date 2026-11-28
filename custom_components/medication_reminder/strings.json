@@ -13,12 +13,23 @@
         "data": {
           "patient": "Patient name",
           "patient_type": "Patient type",
-          "notify": "Notify target (person or group)"
+          "notify": "Notify target (person or group)",
+          "person": "Person (optional: doses follow their phone's time zone)"
+        }
+      },
+      "phone": {
+        "title": "Which phone?",
+        "description": "This person has more than one phone. Doses follow the time zone reported by the one you pick.",
+        "data": {
+          "phone_device": "Phone"
         }
       }
     },
     "abort": {
       "already_configured": "A patient with this name is already configured."
+    },
+    "error": {
+      "no_phone": "That person has no Home Assistant Companion app device. Pick another person or leave it blank."
     }
   },
   "options": {
@@ -32,7 +43,8 @@
       "duplicate_dose": "A dose with this time and these medications already exists. Use a different time, or combine them into one dose.",
       "supply_exists": "This medication already has a tracked supply. Use Edit a supply to change it.",
       "invalid_time": "One of the additional times is not a valid time. Use 24-hour HH:MM, separated by commas, e.g. 14:00, 20:00.",
-      "end_before_start": "The end date is before the start date. Pick an end date on or after the start date, or clear one of them."
+      "end_before_start": "The end date is before the start date. Pick an end date on or after the start date, or clear one of them.",
+      "no_phone": "That person has no Home Assistant Companion app device. Pick another person or leave it blank."
     },
     "step": {
       "init": {
@@ -41,7 +53,8 @@
           "doses": "Doses",
           "supplies": "Supplies",
           "med_details": "Medication details",
-          "settings": "Reminder settings"
+          "settings": "Reminder settings",
+          "link": "Person and phone"
         }
       },
       "doses": {
@@ -251,6 +264,20 @@
           "plan_view": "Add an opt-in per-day plan for filling a pill organiser: a plan sensor and a day-offset number (0 = today) for stepping through days. The bundled dashboards show it as a table of each day's meds and amounts per time slot. Off by default.",
           "pause_switches": "Add a pause toggle to each scheduled dose. Turn it on to suspend that med until you switch it back off, e.g. when a doctor puts it on hold or it is seasonal: no reminders, not flagged as missed, and no supply counted down. It stays paused across days, unlike skip today, which is one day only. Off by default.",
           "streak": "Add a per-patient sensor that tracks consecutive days every scheduled dose was taken, plus the longest streak, the last missed day, and an adherence percentage over the last 30 days. A skipped dose keeps the streak but lowers the percentage; a missed dose breaks it. Off by default. It keeps a small per-day history so it can show past streaks."
+        }
+      },
+      "link": {
+        "title": "Person and phone",
+        "description": "Link this patient to a person so doses follow their phone's time zone. Leave blank to use Home Assistant's time zone.",
+        "data": {
+          "person": "Person"
+        }
+      },
+      "link_phone": {
+        "title": "Which phone?",
+        "description": "Doses follow the time zone reported by this phone.",
+        "data": {
+          "phone_device": "Phone"
         }
       }
     }

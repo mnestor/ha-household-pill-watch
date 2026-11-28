@@ -8,21 +8,33 @@ the dose switches (see companion-automations.yaml).
 
 from __future__ import annotations
 
+import logging
+
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import Event, HomeAssistant, State, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
+from .clock_runtime import DATA_CLOCKS, async_notify_zone_change
 from .const import (
     CONF_DOSES,
     CONF_MEDS,
     CONF_PATIENT,
+    CONF_PHONE_DEVICE,
     CONF_SUPPLIES,
     CONF_SUPPLY_MED,
     DOMAIN,
     meds_contains,
 )
+from .patient_clock import TIME_ZONE_ATTR, PatientClock, pick_geocoded_entity
+
+_LOGGER = logging.getLogger(__name__)
+_CLOCK_STORE_VERSION = 1
 
 PLATFORMS: list[Platform] = [
     Platform.SWITCH,
@@ -36,6 +48,8 @@ PLATFORMS: list[Platform] = [
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up a patient entry."""
+    # The clock must exist before the platforms, whose daily timers read it.
+    await _async_setup_clock(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     _check_supply_issues(hass, entry)
@@ -44,7 +58,60 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a patient entry."""
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if unloaded:
+        hass.data.get(DATA_CLOCKS, {}).pop(entry.entry_id, None)
+    return unloaded
+
+
+def _clock_store(hass: HomeAssistant, entry_id: str) -> Store:
+    """Persists the patient's last valid time zone across restarts."""
+    return Store(hass, _CLOCK_STORE_VERSION, f"{DOMAIN}.{entry_id}.clock")
+
+
+async def _async_setup_clock(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Give a phone-linked patient their own clock (fork feature).
+
+    The clock follows the "Time Zone" attribute of the phone's Geocoded Location
+    sensor. A patient with no phone keeps Home Assistant's zone (no clock), so
+    unlinked patients and pets behave exactly as upstream.
+    """
+    device_id = entry.options.get(CONF_PHONE_DEVICE)
+    if not device_id:
+        return
+    store = _clock_store(hass, entry.entry_id)
+    saved = await store.async_load() or {}
+    clock = PatientClock(dt_util.get_default_time_zone(), saved.get("last_valid"))
+    hass.data.setdefault(DATA_CLOCKS, {})[entry.entry_id] = clock
+
+    geocoded = pick_geocoded_entity(er.async_get(hass).entities.values(), device_id)
+    if geocoded is None:
+        _LOGGER.warning(
+            "%s: the linked phone has no enabled Geocoded Location sensor; "
+            "doses use %s until it does",
+            entry.data.get(CONF_PATIENT),
+            clock.time_zone_name,
+        )
+        return
+
+    @callback
+    def _apply(state: State | None) -> None:
+        if state is None:
+            return
+        before = clock.last_valid
+        changed = clock.update(state.attributes.get(TIME_ZONE_ATTR))
+        if clock.last_valid != before:
+            hass.async_create_task(store.async_save({"last_valid": clock.last_valid}))
+        if changed:
+            async_notify_zone_change(hass, entry.entry_id)
+
+    _apply(hass.states.get(geocoded))
+
+    @callback
+    def _on_change(event: Event) -> None:
+        _apply(event.data.get("new_state"))
+
+    entry.async_on_unload(async_track_state_change_event(hass, [geocoded], _on_change))
 
 
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -57,6 +124,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     from .switch import _given_store
 
     await _given_store(hass, entry.entry_id).async_remove()
+    await _clock_store(hass, entry.entry_id).async_remove()
     registry = ir.async_get(hass)
     prefix = f"supply_no_dose_{entry.entry_id}_"
     for dom, issue_id in list(registry.issues):

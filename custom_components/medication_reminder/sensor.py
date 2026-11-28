@@ -26,12 +26,13 @@ from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import (
-    async_track_time_change,
     async_track_time_interval,
 )
 from homeassistant.helpers.storage import Store
 from homeassistant.util import slugify
 
+from .clock_sensors import clock_sensors
+from .clock_runtime import entity_local, entity_now, entity_track_patient_time
 from .const import (
     CONF_DOSES,
     CONF_MEDICATIONS,
@@ -98,6 +99,8 @@ async def async_setup_entry(
     # Adherence streak (opt-in): consecutive days every scheduled dose was taken.
     if entry.options.get(CONF_STREAK):
         entities.append(MedicationStreakSensor(entry, patient, doses, reset_time))
+    # Fork: Local time / Time zone for a phone-linked patient.
+    entities.extend(clock_sensors(hass, entry, patient))
     async_add_entities(entities)
 
 
@@ -124,7 +127,7 @@ class MedicationNextDoseSensor(SensorEntity):
 
     def _compute(self) -> None:
         """Find the soonest dose datetime strictly after now."""
-        now = dt_util.now()
+        now = entity_now(self)
         best: datetime | None = None
         best_meds: str | None = None
         for dose in self._doses:
@@ -216,8 +219,8 @@ class MedicationLastTakenSensor(RestoreSensor):
             or data.get("medications") != self._meds
         ):
             return
-        when = dt_util.parse_datetime(data.get("logged_at") or "") or dt_util.now()
-        self._value = dt_util.as_local(when)
+        when = dt_util.parse_datetime(data.get("logged_at") or "") or entity_now(self)
+        self._value = entity_local(self, when)
         self.async_write_ha_state()
 
 
@@ -255,7 +258,7 @@ class MedicationDosesTodaySensor(RestoreSensor):
 
     def _period_key(self) -> str:
         """The date of the counting period now belongs to (reset to reset)."""
-        return med_day(dt_util.now(), self._reset_time).isoformat()
+        return med_day(entity_now(self), self._reset_time).isoformat()
 
     def _roll(self) -> None:
         """Zero the count if we have crossed into a new reset period."""
@@ -294,9 +297,7 @@ class MedicationDosesTodaySensor(RestoreSensor):
         )
         h, m, s = reset_hms(self._reset_time)
         self.async_on_remove(
-            async_track_time_change(
-                self.hass, self._on_reset, hour=h, minute=m, second=s
-            )
+            entity_track_patient_time(self, self._on_reset, hour=h, minute=m, second=s)
         )
 
     @callback
@@ -350,7 +351,9 @@ class MedicationDaysThisMonthSensor(RestoreSensor):
 
     def _prune(self) -> None:
         """Drop any recorded day that has aged out of the rolling window."""
-        cutoff = (dt_util.now().date() - timedelta(days=_WINDOW_DAYS - 1)).isoformat()
+        cutoff = (
+            entity_now(self).date() - timedelta(days=_WINDOW_DAYS - 1)
+        ).isoformat()
         self._days = {d for d in self._days if d >= cutoff}
 
     @property
@@ -381,8 +384,8 @@ class MedicationDaysThisMonthSensor(RestoreSensor):
         )
         # Re-evaluate just after midnight so an aged-out day drops on its own.
         self.async_on_remove(
-            async_track_time_change(
-                self.hass, self._on_new_day, hour=0, minute=0, second=30
+            entity_track_patient_time(
+                self, self._on_new_day, hour=0, minute=0, second=30
             )
         )
 
@@ -394,9 +397,9 @@ class MedicationDaysThisMonthSensor(RestoreSensor):
             or data.get("medications") != self._meds
         ):
             return
-        when = dt_util.parse_datetime(data.get("logged_at") or "") or dt_util.now()
+        when = dt_util.parse_datetime(data.get("logged_at") or "") or entity_now(self)
         self._prune()
-        self._days.add(dt_util.as_local(when).date().isoformat())
+        self._days.add(entity_local(self, when).date().isoformat())
         self.async_write_ha_state()
 
     @callback
@@ -486,7 +489,7 @@ class MedicationPlanSensor(SensorEntity):
         return 0
 
     def _plan_date(self):
-        return dt_util.now().date() + timedelta(days=self._offset())
+        return entity_now(self).date() + timedelta(days=self._offset())
 
     @property
     def native_value(self) -> str:
@@ -539,9 +542,7 @@ class MedicationPlanSensor(SensorEntity):
             self.hass.bus.async_listen("state_changed", self._on_offset_changed)
         )
         self.async_on_remove(
-            async_track_time_change(
-                self.hass, self._midnight, hour=0, minute=0, second=5
-            )
+            entity_track_patient_time(self, self._midnight, hour=0, minute=0, second=5)
         )
 
     @callback
@@ -621,7 +622,7 @@ class MedicationStreakSensor(SensorEntity):
 
     def _today(self):
         """The current medication day (reset-time bounded, not midnight)."""
-        return med_day(dt_util.now(), self._reset_time)
+        return med_day(entity_now(self), self._reset_time)
 
     def _paused_keys(self) -> set:
         """(time, meds) of this patient's doses currently paused (suspended)."""
@@ -699,8 +700,8 @@ class MedicationStreakSensor(SensorEntity):
         # Finalise the ending day at the daily reset.
         hour, minute, second = reset_hms(self._reset_time)
         self.async_on_remove(
-            async_track_time_change(
-                self.hass, self._finalize, hour=hour, minute=minute, second=second
+            entity_track_patient_time(
+                self, self._finalize, hour=hour, minute=minute, second=second
             )
         )
 
