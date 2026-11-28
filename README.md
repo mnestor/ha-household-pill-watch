@@ -10,6 +10,33 @@ Household Pill Watch started from, and is grateful to,
 
 ---
 
+## What Household Pill Watch adds
+
+Everything below is on top of the medication tracking it started from (doses,
+schedules, supplies and refills, medication details, history).
+
+| Feature | How it works |
+|---|---|
+| **Doses follow your phone's time zone** | Link a patient to a Home Assistant person and phone (Configure → Person and phone). Doses use the time zone the phone reports, so 08:00 is 08:00 wherever you are. Daily resets catch up flying east and never run twice flying west. |
+| **Local time sensors** | `sensor.<patient>_local_time` (`HH:MM`, attributes `weekday`, `date`, `time_zone`, `utc_offset`) and `sensor.<patient>_time_zone`. |
+| **Exact dose times** | Dose switches expose `scheduled_at`, `deadline_at` and `missed`. `scheduled_at` follows the time zone until the dose is due, then stays put. |
+| **Alerts built in** | Inside an alert zone a due dose nags (critical, every nag interval) until taken; outside, one notice ("I'll remind you when you're back at Home") and the nag starts when you arrive. Missed is announced once. Delivery: off / shadow (record only, on `sensor.<patient>_alerts`) / live. Configure → Alerts. |
+| **Travel mode** | Far from your last alert zone (default 75 mi), a due dose asks "Travelling?" with **Remind me here**, which saves the spot as a temporary alert place (also `button.<patient>_remind_me_here`). Places expire after a day back home. |
+| **Phone, watch or both** | `select.<patient>_alert_to`. Watch alerts use [Wrist Assistant](https://github.com/NylonDiamond/homeassistant-wrist-assistant) if it is installed (optional); without it, alerts stay on the phone. `select.<patient>_phone` switches which phone a person follows. |
+| **Skip next / Skip** | `switch.<patient>_skip_next_dose` skips the next dose that is not yet due (today or tomorrow); per-dose Skip buttons skip one dose. A dose that is already due is never skipped by Skip next. |
+| **Pets** | `select.<pet>_whereabouts`: Home, Travelling (follows the "travels with" caretaker's time zone) or Boarded (every dose paused; asks for a supply recount on return). Caretakers get a pet's alerts by presence: whoever is home is nagged. Configure → Pet care. |
+| **Pill Watch panel** | A sidebar panel for everyone: today's doses with Taken / Skip / Undo, Skip next, alert target, whereabouts, supplies with Refill, and (for admins) alert, travel and pet-care settings. |
+
+Defaults that differ from the original: the latest-dose window (`nag_minutes`) is
+4 hours, and nags repeat every 10 minutes.
+
+### Development
+
+`scripts/ci-local` runs every CI check: lint, the fast suite (`tests/`) and the
+real Home Assistant suite (`tests_ha/`, needs `pip install -r requirements_test_ha.txt`).
+
+---
+
 ![Household Pill Watch logo](https://raw.githubusercontent.com/mnestor/ha-household-pill-watch/main/images/med-reminder-sm.png)
 
 # Household Pill Watch (Home Assistant integration)
