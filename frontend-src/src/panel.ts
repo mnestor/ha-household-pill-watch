@@ -129,6 +129,8 @@ const TYPES = opts([
 ]);
 const NUM = (min: number, max: number, step = 1) => ({ number: { min, max, step, mode: "box" } });
 const snap = (value: any) => JSON.stringify(value ?? null);
+/** A to Z, ignoring capitals: a pick-list is searched by eye, not by the order things were entered. */
+const aToZ = (names: string[]) => [...names].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
 
 export class HouseholdPillWatchPanel extends LitElement {
   @property({ attribute: false }) hass: any;
@@ -1080,10 +1082,11 @@ export class HouseholdPillWatchPanel extends LitElement {
   private medOptions(): any[] {
     const d = this.detail;
     const groups: any[] = d.groups || [];
-    const names = allMedications(d.doses, d.medications, groups).map((m) => m.name);
+    const names = aToZ(allMedications(d.doses, d.medications, groups).map((m) => m.name));
     if (!groups.length) return names;
     return [
-      ...groups.map((g) => ({ value: g.name, label: `${g.name} (group: ${g.meds.join(", ")})` })),
+      ...[...groups].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }))
+        .map((g) => ({ value: g.name, label: `${g.name} (group: ${g.meds.join(", ")})` })),
       ...names.map((n) => ({ value: n, label: n })),
     ];
   }
@@ -1184,7 +1187,7 @@ export class HouseholdPillWatchPanel extends LitElement {
     const meds = allMedications(d.doses, d.medications, d.groups).map((m) => m.name);
     const onDose = new Set(doseMedications(d.doses, d.groups));
     const tracked = new Set((d.supplies || []).map((s: any) => s.supply_med));
-    const untracked = meds.filter((m) => !tracked.has(m));
+    const untracked = aToZ(meds.filter((m) => !tracked.has(m)));
     const adding = this.editing?.kind === "supply" && !this.editing.key;
     const schema = [
       { name: "supply_med", required: true, selector: { select: { mode: "dropdown",
@@ -1320,7 +1323,7 @@ export class HouseholdPillWatchPanel extends LitElement {
     const d = this.detail;
     const groups: any[] = d.groups || [];
     const adding = this.editing?.kind === "group" && this.editing.key === null;
-    const names = allMedications(d.doses, d.medications, groups).map((m) => m.name);
+    const names = aToZ(allMedications(d.doses, d.medications, groups).map((m) => m.name));
     const schema = (isNew: boolean) => [
       ...(isNew ? [{ name: "name", required: true, selector: { text: {} } }] : []),
       { name: "meds", required: true,

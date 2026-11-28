@@ -409,7 +409,7 @@ describe("Pill Watch panel: schedule, supplies, medications", () => {
     el.editDose(null);
     const schema = el.doseSchema();
     const meds = schema.find((f: any) => f.name === "meds");
-    expect(meds.selector.select.options).to.deep.equal(["Vitamin D", "Ibuprofen"]);
+    expect(meds.selector.select.options).to.deep.equal(["Ibuprofen", "Vitamin D"]); // A to Z
     expect(schema.map((f: any) => f.name)).to.include("ask_units");
   });
 
@@ -420,7 +420,7 @@ describe("Pill Watch panel: schedule, supplies, medications", () => {
     await goto(el, "supplies");
     await click(el, "[data-action='add']");
     const med = q(el, ".editor ha-form").schema.find((f: any) => f.name === "supply_med");
-    expect(med.selector.select.options).to.deep.equal(["Vitamin D", "Ibuprofen"]);
+    expect(med.selector.select.options).to.deep.equal(["Ibuprofen", "Vitamin D"]); // A to Z
   });
 
   it("says when a tracked medication is on no dose, so nothing counts it down", async () => {
@@ -595,7 +595,7 @@ describe("Pill Watch panel: groups and amounts", () => {
     await goto(el, "supplies");
     await click(el, "[data-action='add']");
     const med = q(el, ".editor ha-form").schema.find((f: any) => f.name === "supply_med");
-    expect(med.selector.select.options).to.deep.equal(["NAC", "Milk Thistle"]);
+    expect(med.selector.select.options).to.deep.equal(["Milk Thistle", "NAC"]); // A to Z
   });
 
   it("lists groups apart from medications, and the group is not a medication", async () => {
@@ -626,6 +626,17 @@ describe("Pill Watch panel: groups and amounts", () => {
     await el.saveGroup();
     expect(saved.group).to.deep.equal(
       { name: "Morning pills", meds: ["NAC", "Milk Thistle"], amounts: { NAC: 3, "Milk Thistle": 2 } });
+  });
+
+  it("lists medications A to Z when choosing what goes in a group", async () => {
+    const detail = { ...GROUPED, medications: [
+      { med_name: "NAC" }, { med_name: "milk thistle" }, { med_name: "Choline" }, { med_name: "Asprin" }] };
+    const { el } = await one({}, groupedStates(), undefined,
+      { ...detail, groups: [{ name: "Morning pills", meds: ["NAC", "milk thistle"] }] });
+    await goto(el, "medications");
+    await click(el, "[data-action='add-group']");
+    const field = q(el, ".editor ha-form").schema.find((f: any) => f.name === "meds");
+    expect(field.selector.select.options).to.deep.equal(["Asprin", "Choline", "milk thistle", "NAC"]);
   });
 
   it("will not offer to delete a group that doses still use", async () => {

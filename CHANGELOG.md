@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.1
+
+- Medication pick-lists (in a group, on a dose, for a supply) are sorted A to Z.
+
 ## 0.13.0
 
 - A medication can be renamed: change its name in its details. Its supply, the groups it is in and the doses that list it follow, and they keep their entities, so the supply count and the day's marks are not lost (entity ids keep the old name).
