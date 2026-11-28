@@ -243,6 +243,44 @@ describe("Pill Watch panel: as-needed medications", () => {
     expect(services.at(-1)).to.deep.equal(["button", "press", { entity_id: LOG }]);
   });
 
+  it("sets take-as-needed on the medication, with how many and the limits", async () => {
+    let saved: any;
+    const { el } = await one({ [`${API}/medication/save`]: (m: any) => { saved = m; return {}; } });
+    await goto(el, "medications");
+    el.editMedication("Vitamin D");
+    await el.updateComplete;
+    const names = () => q(el, ".editor ha-form").schema.map((f: any) => f.name);
+    expect(names()).to.include("as_needed");
+    expect(names()).not.to.include("as_needed_amount");
+    el.form = { ...el.form, as_needed: true };
+    await el.updateComplete;
+    expect(names()).to.include.members(["as_needed_amount", "min_interval_hours", "max_per_day"]);
+    el.form = { ...el.form, as_needed_amount: 2, max_per_day: 3 };
+    await el.saveMedication();
+    expect(saved.medication.as_needed).to.deep.equal({ on: true, amount: 2, min_interval_hours: 0, max_per_day: 3 });
+    expect(saved.medication).not.to.have.property("as_needed_amount");
+  });
+
+  it("shows an as-needed medication as such, off the Schedule, and opens its settings", async () => {
+    const detail = { ...DETAIL,
+      doses: [...DETAIL.doses, { time: "00:00", meds: "Sumatriptan", schedule_type: "prn",
+        amounts: { Sumatriptan: 2 }, max_per_day: 2, min_interval_hours: 4 }],
+      medications: [...DETAIL.medications, { med_name: "Sumatriptan" }] };
+    const { el } = await one({}, sonaStates(), undefined, detail);
+    await goto(el, "schedule");
+    expect(text(el)).not.to.contain("Sumatriptan");
+    el.editDose(null);
+    const repeats = el.doseSchema().find((f: any) => f.name === "schedule_type");
+    expect(repeats.selector.select.options.map((o: any) => o.value)).not.to.include("prn");
+    el.editing = null;
+    await goto(el, "medications");
+    const row = [...el.shadowRoot.querySelectorAll("[data-card='medications'] .item")]
+      .find((r: any) => r.textContent.includes("Sumatriptan"));
+    expect(row.textContent).to.contain("As needed");
+    el.editMedication("Sumatriptan");
+    expect(el.form).to.deep.include({ as_needed: true, as_needed_amount: 2, max_per_day: 2, min_interval_hours: 4 });
+  });
+
   it("keeps as-needed medications out of today's due and upcoming counts", async () => {
     const { states, detail } = setup();
     const patient = { ...PATIENT, entities: detail.entities };

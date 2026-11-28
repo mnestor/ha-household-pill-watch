@@ -298,3 +298,43 @@ def without_medication(
         if any(d is not new and dose_key(d) == dose_key(new) for d in kept):
             kept = [d for d in kept if d is not new]
     return kept, replaced
+
+
+AS_NEEDED_TIME = "00:00"  # an as-needed entry has no time; its record needs one
+
+
+def is_as_needed_for(dose: dict[str, Any], name: str) -> bool:
+    """Is this the as-needed entry of exactly this one medication?"""
+    return (
+        dose.get(CONF_SCHEDULE_TYPE) == SCHEDULE_PRN
+        and str(dose.get(CONF_MEDS, "")).strip().lower() == name.strip().lower()
+    )
+
+
+def set_as_needed(
+    doses: list[dict[str, Any]], name: str, setting: dict[str, Any], today: date
+) -> tuple[list[dict[str, Any]], dict[str, Any] | None, dict[str, Any] | None]:
+    """Turn "take as needed" on or off for one medication.
+
+    Behind it is an as-needed dose of just that medication: it is created,
+    updated in place, or removed. Returns the doses, the entry it replaced or
+    removed (or None), and the entry now in force (or None)."""
+    old = next((d for d in doses if is_as_needed_for(d, name)), None)
+    rest = [d for d in doses if d is not old]
+    if not setting.get("on"):
+        return rest, old, None
+    amount = float(setting.get("amount") or 1)
+    new = dose_from_input(
+        {
+            **(old or {}),
+            CONF_TIME: (old or {}).get(CONF_TIME, AS_NEEDED_TIME),
+            CONF_MEDS: (old or {}).get(CONF_MEDS, name),
+            CONF_SCHEDULE_TYPE: SCHEDULE_PRN,
+            CONF_MIN_INTERVAL_HOURS: setting.get(CONF_MIN_INTERVAL_HOURS) or 0,
+            CONF_MAX_PER_DAY: setting.get(CONF_MAX_PER_DAY) or 0,
+            CONF_AMOUNTS: {name: amount},
+        },
+        today,
+    )
+    index = doses.index(old) if old is not None else len(rest)
+    return [*rest[:index], new, *rest[index:]], old, new

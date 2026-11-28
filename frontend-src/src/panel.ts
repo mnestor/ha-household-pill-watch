@@ -48,8 +48,8 @@ const LABELS: Record<string, string> = {
   month_days: "Days of the month",
   relative_count: "Doses per day",
   relative_offset_hours: "Hours between doses",
-  min_interval_hours: "At least this many hours apart",
-  max_per_day: "At most this many a day",
+  min_interval_hours: "At least this many hours apart (0 = no limit)",
+  max_per_day: "At most this many a day (0 = no limit)",
   anchor_date: "Start date",
   end_date: "End date",
   ask_units: "Ask for the amount each time",
@@ -68,6 +68,8 @@ const LABELS: Record<string, string> = {
   prescribed_for: "Prescribed for",
   dosage: "Dosage instructions",
   prescriber: "Prescribing doctor",
+  as_needed: "Take as needed (no schedule)",
+  as_needed_amount: "How many each time",
   delivery: "Reminders",
   critical: "Break through silent mode",
   watch_device: "Apple Watch (optional)",
@@ -91,6 +93,7 @@ const HELPERS: Record<string, string> = {
   name: "Like \"Morning pills\". A dose uses the group by this name, so it cannot be changed later.",
   meds: "",
   ask_units: "For a dose whose amount varies. You enter the amount when you mark it.",
+  as_needed: "No reminders. It gets a \"Log a dose\" button on Today, for when one is taken.",
   supply_cost: "0 means don't track cost.",
   supply_refills: "Counts down by one each refill. 0 means don't track.",
   critical: "The phone sounds even when muted or on Do Not Disturb.",
@@ -563,13 +566,37 @@ export class HouseholdPillWatchPanel extends LitElement {
     }
   }
 
+  /** The as-needed entry of exactly this medication, if it has one. */
+  private asNeededEntry(name: string | null): any {
+    return (this.detail.doses || []).find((d: any) => d.schedule_type === "prn"
+      && String(d.meds || "").trim().toLowerCase() === String(name || "").trim().toLowerCase());
+  }
+
   editMedication(name: string | null): void {
     const existing = (this.detail.medications || []).find((m: any) => m.med_name === name);
-    this.open({ kind: "medication", key: name }, { ...(existing || {}), med_name: name ?? "" });
+    const entry = this.asNeededEntry(name);
+    this.open({ kind: "medication", key: name }, {
+      ...(existing || {}),
+      med_name: name ?? "",
+      as_needed: Boolean(entry),
+      as_needed_amount: Number(Object.values(entry?.amounts || {})[0]) || this.usualAmount(name || ""),
+      min_interval_hours: Number(entry?.min_interval_hours) || 0,
+      max_per_day: Number(entry?.max_per_day) || 0,
+    });
   }
 
   async saveMedication(): Promise<boolean> {
-    const medication = { ...this.form, med_name: String(this.form.med_name || "").trim() };
+    const { as_needed, as_needed_amount, min_interval_hours, max_per_day, ...details } = this.form;
+    const medication = {
+      ...details,
+      med_name: String(this.form.med_name || "").trim(),
+      as_needed: {
+        on: Boolean(as_needed),
+        amount: Number(as_needed_amount) || 1,
+        min_interval_hours: Number(min_interval_hours) || 0,
+        max_per_day: Number(max_per_day) || 0,
+      },
+    };
     const ok = await this.run(
       () => this.ws("medication/save", { entry_id: this.detail.entry_id, medication }), "Medication saved");
     if (ok) {
@@ -1031,7 +1058,9 @@ export class HouseholdPillWatchPanel extends LitElement {
           ["weekdays", "On days of the week"], ["interval", "Every N days"],
           ["cycle", "On/off cycle"], ["monthly", "Monthly"],
           ["relative", "Several a day, timed from the last"],
-          ["prn", "As needed (no schedule: log it when taken)"],
+          // Kept only for an existing as-needed entry of several medications;
+          // for one medication it is "Take as needed" on the Medications tab.
+          ...(this.form.schedule_type === "prn" ? [["prn", "As needed"] as [string, string]] : []),
         ]) } },
       },
       ...typeFields(this.form.schedule_type).map((k) => all[k]),
@@ -1070,6 +1099,8 @@ export class HouseholdPillWatchPanel extends LitElement {
     return html`<div class="card">
       ${(d.doses || []).length
         ? d.doses.map((dose: any, i: number) => {
+            // "Take as needed" is set on the medication, not scheduled here.
+            if (this.asNeededEntry(dose.meds) === dose) return nothing;
             const open = this.editing?.kind === "dose" && this.editing.key === i;
             const time = dose.schedule_type === "prn" ? "" : wallTime(`T${dose.time}`, d.setup?.time_format);
             const inside = membersLine(String(dose.meds || ""), d.groups, resolveAmounts(dose, d.groups));
@@ -1098,6 +1129,7 @@ export class HouseholdPillWatchPanel extends LitElement {
               : nothing}`;
           })
         : html`<div class="muted">No doses yet.</div>`}
+      <div class="meta">For something taken only when needed, turn on "Take as needed" on the medication.</div>
       ${adding
         ? html`<div class="editor"><h3 tabindex="-1">Add a dose</h3>${form()}
             ${this.formFooter("Save dose", () => this.saveDose(), this.cancelEdit)}</div>`
@@ -1202,6 +1234,12 @@ export class HouseholdPillWatchPanel extends LitElement {
       ...fields.map((name) => ({ name, selector: { text: {} } })),
       { name: "prescriber", selector: doctors.length
         ? { select: { mode: "dropdown", custom_value: true, options: doctors } } : { text: {} } },
+      { name: "as_needed", selector: { boolean: {} } },
+      ...(this.form.as_needed ? [
+        { name: "as_needed_amount", selector: NUM(0.25, 99, 0.25) },
+        { name: "min_interval_hours", selector: NUM(0, 48, 0.5) },
+        { name: "max_per_day", selector: NUM(0, 24) },
+      ] : []),
     ];
     const form = () => this.haForm(schema, this.form, (v) =>
       (this.form = adding ? v : { ...v, med_name: this.editing?.key }));
@@ -1215,6 +1253,7 @@ export class HouseholdPillWatchPanel extends LitElement {
         return html`<div class="item">
           <div class="item-what">
             <span class="name">${name}<span class="meta">${line || "No details yet"}</span></span>
+            ${this.asNeededEntry(name) ? html`<span class="chip">As needed</span>` : nothing}
             ${scheduled ? nothing
               : html`<span class="chip">${m.stopped ? `Stopped ${m.stopped}` : "Not scheduled"}</span>`}
           </div>

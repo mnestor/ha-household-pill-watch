@@ -773,3 +773,58 @@ async def test_a_supply_remembers_when_it_was_last_refilled(
     assert await hass.config_entries.async_reload(me.entry_id)
     await hass.async_block_till_done()
     assert hass.states.get(supply).attributes["last_refill"] == today
+
+
+async def test_take_as_needed_is_set_on_the_medication(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    """No schedule entry to create by hand: the medication says it is taken
+    as needed, and the log button and counters follow."""
+    users, entries = await _household(hass)
+    me = entries["Sonia"]
+    sonia = await _client(hass, hass_ws_client, users["sonia"])
+
+    async def save(**as_needed):
+        medication = {"med_name": "Sumatriptan", "strength": "50mg"}
+        if as_needed:
+            medication["as_needed"] = as_needed
+        msg = await sonia.call(
+            "medication/save", entry_id=me.entry_id, medication=medication
+        )
+        assert msg["success"], msg
+        await hass.async_block_till_done()
+        return (await sonia.call("patient", entry_id=me.entry_id))["result"]
+
+    detail = await save(on=True, amount=2, max_per_day=2, min_interval_hours=4)
+    assert me.options["medications"][0] == {
+        "med_name": "Sumatriptan",
+        "full_name": "",
+        "strength": "50mg",
+        "brand": "",
+        "prescribed_for": "",
+        "dosage": "",
+        "prescriber": "",
+    }
+    (dose,) = me.options["doses"]
+    assert dose["meds"] == "Sumatriptan"
+    assert dose["schedule_type"] == "prn"
+    assert dose["amounts"] == {"Sumatriptan": 2.0}
+    assert dose["max_per_day"] == 2
+    assert dose["min_interval_hours"] == 4.0
+    (switch,) = detail["entities"]["dose_switches"]
+    log = detail["entities"]["as_needed"][switch]["log"]
+    assert hass.states.get(log) is not None
+
+    # Saving the details again without mentioning it leaves it as it is.
+    await save()
+    assert len(me.options["doses"]) == 1
+    # Changing the amount keeps the same entry and button.
+    detail = await save(on=True, amount=1)
+    (dose,) = me.options["doses"]
+    assert dose["amounts"] == {"Sumatriptan": 1.0}
+    assert detail["entities"]["as_needed"][switch]["log"] == log
+    # Turning it off removes the entry and its button.
+    detail = await save(on=False)
+    assert me.options["doses"] == []
+    assert detail["entities"]["as_needed"] == {}
+    assert er.async_get(hass).async_get(log) is None

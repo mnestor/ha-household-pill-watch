@@ -62,6 +62,7 @@ from .edit_logic import (
     group_record,
     keep_unsent,
     medication_record,
+    set_as_needed,
     supply_record,
     without_medication,
 )
@@ -434,13 +435,32 @@ def ws_medication_save(hass, connection, msg) -> None:
         _invalid(connection, msg, "med_name: required")
         return
     record = medication_record(name, msg["medication"])
-    meds = [
-        m
-        for m in entry.options.get(CONF_MEDICATIONS) or []
-        if m.get(CONF_MED_NAME) != name
-    ]
-    meds.append(record)
-    _save(hass, entry, {**entry.options, CONF_MEDICATIONS: meds})
+    saved = list(entry.options.get(CONF_MEDICATIONS) or [])
+    index = next(
+        (i for i, m in enumerate(saved) if m.get(CONF_MED_NAME) == name), len(saved)
+    )
+    meds = [m for m in saved if m.get(CONF_MED_NAME) != name]
+    meds.insert(index, record)  # an edit keeps its place in the list
+    options = {**entry.options, CONF_MEDICATIONS: meds}
+    # "Take as needed" is set on the medication. Left out, it stays as it is.
+    setting = msg["medication"].get("as_needed")
+    if isinstance(setting, dict):
+        try:
+            doses, old, new = set_as_needed(
+                list(entry.options.get(CONF_DOSES) or []),
+                name,
+                setting,
+                dt_util.now().date(),
+            )
+        except (KeyError, TypeError, ValueError) as err:
+            _invalid(connection, msg, f"as_needed: {err}")
+            return
+        if old is not None and new is None:
+            prune_dose_entities(hass, entry, old)
+        elif old is not None and new is not None:
+            prune_stale_dose_entities(hass, entry, old, new)
+        options[CONF_DOSES] = doses
+    _save(hass, entry, options)
     connection.send_result(msg["id"], {"medications": meds})
 
 
