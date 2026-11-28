@@ -23,7 +23,6 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, HomeAssistant, callback
-from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import (
     async_track_time_interval,
@@ -40,11 +39,9 @@ from .const import (
     CONF_MEDICATIONS,
     CONF_MEDS,
     CONF_PATIENT,
-    CONF_PLAN_VIEW,
     CONF_RESET_TIME,
     CONF_SCHEDULE_TYPE,
     CONF_STREAK,
-    CONF_SUPPLIES,
     CONF_TIME,
     DEFAULT_RESET_TIME,
     DOMAIN,
@@ -54,7 +51,6 @@ from .const import (
     EVENT_DOSE_UNDONE,
     SCHEDULE_PRN,
     STREAK_WINDOW_DAYS,
-    build_day_plan,
     classify_day,
     current_medications,
     doses_with_members,
@@ -96,9 +92,6 @@ async def async_setup_entry(
             MedicationDosesTodaySensor(entry, patient, time, meds, reset_time)
         )
         entities.append(MedicationDaysThisMonthSensor(entry, patient, time, meds))
-    # Pill-box plan view (opt-in): the per-day plan the dashboard card renders.
-    if entry.options.get(CONF_PLAN_VIEW):
-        entities.append(MedicationPlanSensor(entry, patient))
     # Adherence streak (opt-in): consecutive days every scheduled dose was taken.
     if entry.options.get(CONF_STREAK):
         entities.append(MedicationStreakSensor(entry, patient, doses, reset_time))
@@ -457,126 +450,6 @@ class MedicationsSensor(SensorEntity):
         }
 
 
-class MedicationPlanSensor(SensorEntity):
-    """The pill-box plan for the selected day: rows = meds, columns = time slots.
-
-    Reads the plan-offset number to choose the date (today + offset), then
-    computes the plan from the stored doses, supplies, and medication details.
-    The state is the plan date; the `times` and `rows` attributes are the table
-    the dashboard card renders. Created only when the plan view is enabled.
-    """
-
-    _attr_should_poll = False
-    _attr_has_entity_name = True
-    _attr_icon = "mdi:calendar-check"
-
-    def __init__(self, entry: ConfigEntry, patient: str) -> None:
-        self._entry = entry
-        self._patient = patient
-        self._doses = entry.options.get(CONF_DOSES, [])
-        self._supplies = entry.options.get(CONF_SUPPLIES, [])
-        self._details = entry.options.get(CONF_MEDICATIONS, [])
-        self._offset_unique_id = f"{entry.entry_id}_planoffset"
-        self._attr_name = "Pill-box plan"
-        self._attr_unique_id = f"{entry.entry_id}_plan"
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, entry.entry_id)},
-            "name": patient,
-            "manufacturer": "Household Pill Watch",
-        }
-
-    def _offset(self) -> int:
-        """Current value of this patient's plan-offset number (0 if unavailable)."""
-        registry = er.async_get(self.hass)
-        eid = registry.async_get_entity_id("number", DOMAIN, self._offset_unique_id)
-        if eid and (state := self.hass.states.get(eid)) is not None:
-            try:
-                return int(float(state.state))
-            except (TypeError, ValueError):
-                return 0
-        return 0
-
-    def _plan_date(self):
-        return entity_now(self).date() + timedelta(days=self._offset())
-
-    @property
-    def native_value(self) -> str:
-        return self._plan_date().isoformat()
-
-    def _paused_keys(self) -> set:
-        """(time, meds) of this patient's doses currently paused (suspended)."""
-        keys = set()
-        for s in self.hass.states.async_all("switch"):
-            if s.attributes.get("patient") != self._patient:
-                continue
-            if s.attributes.get("paused"):
-                keys.add(
-                    (
-                        str(s.attributes.get("dose_time")),
-                        str(s.attributes.get("medications")),
-                    )
-                )
-        return keys
-
-    def _active_doses(self) -> list:
-        """The configured doses minus any that are paused, so a suspended med is
-        left out of the pill-box plan."""
-        paused = self._paused_keys()
-        return [
-            d
-            for d in self._doses
-            if (str(d.get(CONF_TIME))[:5], str(d.get(CONF_MEDS))) not in paused
-        ]
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        day = self._plan_date()
-        plan = build_day_plan(self._active_doses(), self._supplies, self._details, day)
-        long = f"{day.strftime('%A')} {day.day} {day.strftime('%B %Y')}"
-        return {
-            "patient": self._patient,
-            "plan_date": day.isoformat(),
-            "plan_date_long": long,
-            "offset": self._offset(),
-            "times": plan["times"],
-            "rows": plan["rows"],
-        }
-
-    async def async_added_to_hass(self) -> None:
-        await super().async_added_to_hass()
-        # Recompute when the offset number changes, and just after midnight so the
-        # date rolls over even when the offset value itself does not change.
-        self.async_on_remove(
-            self.hass.bus.async_listen("state_changed", self._on_offset_changed)
-        )
-        self.async_on_remove(
-            entity_track_patient_time(self, self._midnight, hour=0, minute=0, second=5)
-        )
-
-    @callback
-    def _on_offset_changed(self, event: Event) -> None:
-        entity_id = event.data.get("entity_id", "")
-        registry = er.async_get(self.hass)
-        mine = registry.async_get_entity_id("number", DOMAIN, self._offset_unique_id)
-        if entity_id == mine:
-            self.async_write_ha_state()
-            return
-        # Recompute when one of this patient's doses is paused or resumed, since a
-        # paused med drops out of the plan.
-        if entity_id.startswith("switch."):
-            new = event.data.get("new_state")
-            if new is None or new.attributes.get("patient") != self._patient:
-                return
-            old = event.data.get("old_state")
-            old_paused = old.attributes.get("paused") if old is not None else None
-            if new.attributes.get("paused") != old_paused:
-                self.async_write_ha_state()
-
-    @callback
-    def _midnight(self, _now) -> None:
-        self.async_write_ha_state()
-
-
 class MedicationStreakSensor(SensorEntity):
     """Adherence streak: consecutive completed days on which every scheduled dose
     for this patient was taken.
@@ -650,7 +523,7 @@ class MedicationStreakSensor(SensorEntity):
     def _scheduled_keys(self, day) -> set:
         """Keys of this patient's scheduled (non-PRN) doses due on `day`,
         excluding any currently paused (suspended) dose. A paused med is left
-        out, same as the pill-box plan, so a day on which everything due was
+        out, so a day on which everything due was
         taken or paused stays a clean day instead of scoring as missed."""
         paused = self._paused_keys()
         keys = set()

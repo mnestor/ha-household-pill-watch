@@ -79,3 +79,35 @@ async def test_skip_next_switch_exists_and_toggles(hass: HomeAssistant) -> None:
     )
     await hass.async_block_till_done()
     assert hass.states.get(skip).state == "off"
+
+
+async def test_removed_extras_create_nothing(hass: HomeAssistant) -> None:
+    """The pill-box plan and the per-medication skip buttons are gone: even an
+    entry that still has their old options set gets no entities for them."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Pat",
+        data={"patient": "Pat"},
+        options={
+            "doses": [
+                {
+                    "time": "08:00",
+                    "meds": "Keppra & Vitamin D",
+                    "schedule_type": "weekdays",
+                    "days": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+                }
+            ],
+            "notify": "x",
+            "plan_view": True,
+            "skip_buttons": True,
+        },
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    ids = [
+        e.unique_id
+        for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+    ]
+    assert ids  # the dose itself is there
+    assert not [i for i in ids if "plan" in i or "skipbtn" in i]

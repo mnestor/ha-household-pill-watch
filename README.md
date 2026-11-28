@@ -88,7 +88,6 @@ Questions, setup help, or want to show off your setup? Come to [Discussions](htt
 - **Supply & refill tracking.** Per-medication counts that decrement as doses are given, with doses-left, a run-out estimate, a low-stock red flag at your reorder threshold, and a refill reminder. Optionally track **refills remaining** on the prescription too: each refill counts one down, and the supply flags when the prescription is out and needs renewing. Per-dose amounts can be fractional (half a pill) and overridden per dose, and an optional per-unit cost surfaces value on hand, cost per dose, and a monthly estimate. Each supply can carry a **unit or form** label (tablets, capsules, drops, ml, syringes, pens, or your own) that shows on the count and the dashboard.
 - **Per-medication detail.** Optional strength, brand, full name, "prescribed for", and a dosage summary per medication, plus a `medications` sensor that lists everything the patient takes for a ready-to-share "current medications" view to hand a vet or doctor.
 - **Next-dose sensor and calendar.** A `next_dose` timestamp and a read-only medication calendar per patient, handy for "remind me before" automations and seeing long cycles laid out.
-- **Weekly pill-box plan.** An optional per-day plan for filling a pill organiser: pick a day and see one table of each med and the amount to put in each time-slot compartment, computed for the actual date (every-N-days, cycles, and monthly schedules included). Off by default.
 - **Adherence streak.** An optional per-patient sensor counting the consecutive days every scheduled dose was handled, with the longest streak, the last-missed date, and a trailing 30-day adherence percentage as attributes, for an at-a-glance "how are we doing". Off by default.
 - **Zero-edit dashboard.** Auto-discovers every patient and dose, no names to maintain.
 - **Caregiver and admin dashboards.** Split day-to-day care from setup using Home Assistant's own user roles: hand a caregiver a non-admin user and a simplified, safe-to-share dashboard (mark doses given, log a PRN dose, refill a low supply, with no config and no editable counts), and keep an admin dashboard with the full per-patient setup audit, editable supply counts, and an audit trail of who marked or refilled. See [Roles & sharing](#roles--sharing).
@@ -257,14 +256,9 @@ or removing a patient just updates them. Each has seven parts:
 6. a per-patient schedule overview (every dose, time, medications, and days),
 7. a per-patient "current medications" list (full name, strength, brand, what it is for, dosage, and each med's dose times) for handing to a vet or doctor.
 
-With **Partial-dose skip buttons** turned on (Settings), an extra "Took most of it"
-card appears alongside Mark given, with a one-tap "skip <med>" per med for grouped
-doses that are due and not yet given (see [Partial dose marking](#how-marking-works-the-contract)).
-And for any dose with **Ask for amount when marking** turned on, a "Dose amounts"
-card appears for setting the amount before marking given. With **Pill-box plan
-view** on, a "Pill-box plan" card appears, a day stepper plus a table of each
-med and the amount per time slot for the selected day. These stay hidden when
-their option is off or nothing qualifies.
+For any dose with **Ask for amount when marking** turned on, a "Dose amounts"
+card appears for setting the amount before marking given. It stays hidden when
+the option is off or nothing qualifies.
 
 Where a dose has a **Units consumed (this dose)** amount set, the today summary and
 schedule show it next to the medication (e.g. "Marcoumar ½"), so a half-pill day
@@ -502,8 +496,6 @@ Each patient has its own **Configure, Reminder settings** with:
 - **Daily reset time** - when the day's doses reset to "not given" (default 00:01).
 - **Nag window** - how long to keep reminding after a dose time (default 45 min).
 - **Re-nag interval** - how often to re-remind within that window (default 15 min).
-- **Partial-dose skip buttons** - off by default. When on, each scheduled dose that groups two or more meds gains a one-tap "Mark given, skip <med>" button per med (see [How marking works](#how-marking-works-the-contract) below). Leave off to avoid the extra button entities if you never partially dose.
-- **Pill-box plan view** - off by default. When on, adds a per-day pill-organiser plan: a `sensor.<patient>_plan` with the day's meds and amounts per time slot, and a `number.<patient>_planoffset` to pick the day (0 = today). The bundled dashboards show it as a "Pill-box plan" card (a day stepper plus a table of each med and the amount per time slot), handy for prepping a weekly box.
 - **Pause switches** - off by default. When on, each scheduled dose gains a `switch.<patient>_<time>_<meds>_pause`; turn it on to suspend that dose (no reminders, no overdue flag, no supply decrement) until you turn it back off, for holding a med without deleting the dose. The bundled dashboards show a "Pause a medication" card.
 - **Adherence streak** - off by default. When on, adds `sensor.<patient>_streak`, the number of consecutive days all of that patient's scheduled doses were handled, with `longest_streak`, `last_missed`, `adherence_percent`, and `window_days` attributes. The bundled dashboards show it as an "Adherence streak" card.
 
@@ -618,7 +610,7 @@ notify target for anything low.
     skipped:
       - Vitamin D
   ```
-  For a one-tap version on the dashboard, turn on **Partial-dose skip buttons** in Reminder settings. Each scheduled dose that groups two or more meds then gets a `button.<patient>_<time>_<meds>_skip_<med>` per med ("Mark given, skip <med>"), which marks that dose given with just that one med skipped. The bundled dashboards surface these in a "Took most of it" card for doses due and not yet given. It is off by default so single-med users get no extra entities; skipping two or more meds at once still uses the service with a full `skipped` list.
+  In the Pill Watch panel, tap **Skip today** on a dose of several medications: it lists them, you tick the ones you did take, and the rest are skipped (their supply is not counted down).
 - When a dose is marked given, the switch fires a `household_pill_watch_dose_given` event (with `patient`, `dose_time`, `medications`, `scheduled_today`, `minutes_early`, `skipped`, `units`, `notify_service`), so companion automations can react cleanly. The bundled `med_early_given` automation uses it to warn when a dose is marked given well before its scheduled time, with an "undo" button that turns the dose back off. Un-marking a dose fires `household_pill_watch_dose_undone`, which restores that dose's supply count. Skipping a dose for the day fires `household_pill_watch_dose_skipped` (with `patient`, `dose_time`, `medications`, `notify_service`), which the mark-given blueprint uses to clear the reminder. Snoozing a dose fires `household_pill_watch_dose_snoozed` (also with `snooze_until`), which clears the current reminder notification.
 
 The `calendar.<patient>_medication` entity lays the whole schedule out by day,
@@ -751,12 +743,10 @@ territory. A future version may move reminders into the integration itself.
 - Notification clears on any mark-given (0.31.0): the reminder notification now clears when a dose is marked given from the dashboard, an NFC tag, or the mark_given service, not only the notification button. (Reported by RobertGalatNordic in #22.)
 - Prescription refills remaining (0.33.0): an optional per-supply "refills remaining" count that starts at the number of refills the script allows and counts down one on each refill, exposing `refills_remaining`, `refills_configured`, and `refills_out` on the supply. When it hits zero, `supplies_low` turns red so an automation can prompt "time to schedule a new prescription," separate from pill-count low stock. (Requested by a community member on the forum, tracked in #31.)
 - Partial dose marking (0.35.0): the `mark_given` service takes a `skipped` list naming meds in a grouped dose that were not taken, so the dose is still marked given but each skipped med's supply is left alone, without splitting it into its own dose. The skip shows in the `skipped` switch attribute and the given event. (Requested by a community member on the forum, tracked in #30.)
-- Partial-dose skip buttons (0.36.0): an opt-in that adds a one-tap "Mark given, skip <med>" button per med on grouped doses, auto-discovered into a "Took most of it" dashboard card, so partial marking no longer needs the service for the common one-missing-pill case. Off by default. Builds on #30.
 - Skip a dose for the day (0.37.0): a `skip_today` service and a "Skip today" notification button clear a dose for the day without taking it or deducting supply, a third state that `needs_attention` and `all_doses_given` treat as handled. Distinct from the partial-dose med skip. (Requested by a community member on the forum, tracked in #33.)
 - Snooze a reminder (0.38.0): a "Remind me later" notification button and a `snooze` service defer a dose's reminder by a configurable delay (default 30 min), pushing the nag window and the missed-dose escalation out rather than cancelling them. (Requested by a community member on the forum, tracked in #32.)
 - Adjustable quantity at mark time (0.39.0): a per-dose "Ask for amount when marking" opt-in and a `units` option on `mark_given`, for a med whose dose varies, so the supply decrements by the amount actually taken. Off by default. (Requested by GitHub user ph-dekeyser, tracked in #35.)
 - Grouped reminders by time (0.40.0): when several doses are due for one patient at the same time, the reminder blueprint sends one combined notification (tap to open the dashboard) instead of one per dose. On by default, toggleable; single-dose reminders and the missed alert are unchanged. (Requested by GitHub user ph-dekeyser, tracked in #36.)
-- Weekly pill-box plan view (0.41.0): an opt-in per-day plan for filling a pill organiser, one table of each med and the amount per time slot for a chosen day, computed for the actual date (every-N-days, cycles, monthly included). Adds a plan sensor and a day-offset number; the bundled dashboards show it as a "Pill-box plan" card. Off by default. (Requested by GitHub user ph-dekeyser, tracked in #37.)
 - Pause a medication (0.42.0): an optional per-dose pause switch that suspends a dose's reminders, overdue flagging, and supply decrement while on, and resumes it untouched when turned off, for holding a med without deleting the dose. Off until enabled in Reminder settings. (Requested by a community member on the forum, tracked in #41.)
 - Start date honoured for every schedule type (0.42.0): a dose's start date (anchor) is now respected for daily and weekly schedules too, not only every-N-days and cycles, so a dose set to begin later no longer starts reminding from today. (Tracked in #42.)
 - Strict reminders (0.43.0): an optional reminders-blueprint toggle that drops the Skip today and Remind me later actions from the notification, leaving only Mark given, so a critical dose cannot be deferred or skipped from the phone. Off by default. (Requested by community member Tadies on the forum, tracked in #43.)

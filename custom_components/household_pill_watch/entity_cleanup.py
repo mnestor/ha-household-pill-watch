@@ -16,9 +16,7 @@ from .const import (
     CONF_DOSES,
     CONF_MEDS,
     CONF_PAUSE_SWITCHES,
-    CONF_PLAN_VIEW,
     CONF_SCHEDULE_TYPE,
-    CONF_SKIP_BUTTONS,
     CONF_STREAK,
     CONF_SUPPLY_MED,
     CONF_TIME,
@@ -26,7 +24,6 @@ from .const import (
     SCHEDULE_PRN,
     dose_max_per_day,
     dose_min_interval_hours,
-    partial_skip_meds,
 )
 
 
@@ -42,7 +39,6 @@ def dose_aux_ids(
     """(domain, unique_id) of a dose's entities other than its switch. With
     include_all every possible one, so a full prune catches drifted options."""
     slug, eid = _slug(dose), entry.entry_id
-    meds = str(dose.get(CONF_MEDS, ""))
     stype = dose.get(CONF_SCHEDULE_TYPE) or ""
     ids: set[tuple[str, str]] = set()
     if include_all or stype == SCHEDULE_PRN:
@@ -56,9 +52,6 @@ def dose_aux_ids(
         ids.add(("button", f"{eid}_skiptoday_{slug}"))
         if include_all or dose.get(CONF_ASK_UNITS):
             ids.add(("number", f"{eid}_amount_{slug}"))
-        if include_all or entry.options.get(CONF_SKIP_BUTTONS):
-            for med in partial_skip_meds(meds, stype):
-                ids.add(("button", f"{eid}_skipbtn_{slug}_{slugify(med)}"))
         if include_all or entry.options.get(CONF_PAUSE_SWITCHES):
             ids.add(("switch", f"{eid}_pause_{slug}"))
     return ids
@@ -111,8 +104,6 @@ def prune_feature_entities(
     the streak's history store stays, so turning it back on resumes it."""
     eid = entry.entry_id
     targets: list[tuple[str, str]] = []
-    if old.get(CONF_PLAN_VIEW) and not new.get(CONF_PLAN_VIEW):
-        targets += [("number", f"{eid}_planoffset"), ("sensor", f"{eid}_plan")]
     if old.get(CONF_STREAK) and not new.get(CONF_STREAK):
         targets.append(("sensor", f"{eid}_streak"))
     if old.get(CONF_PAUSE_SWITCHES) and not new.get(CONF_PAUSE_SWITCHES):

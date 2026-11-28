@@ -137,6 +137,43 @@ describe("Pill Watch panel: today", () => {
     expect(services.at(-1)).to.deep.equal([API, "skip_today", { entity_id: SWITCH }]);
   });
 
+  it("asks which were taken when skipping a dose of several medications", async () => {
+    const states = sonaStates();
+    states[SWITCH].attributes.medications = "Vitamin D, Magnesium";
+    const { el, services } = await one({}, states);
+    await click(el, "[data-action='skip']");
+    const boxes = [...el.shadowRoot.querySelectorAll(".confirm input[type='checkbox']")];
+    expect(boxes.map((b: any) => b.labels[0].textContent.trim())).to.deep.equal(["Magnesium", "Vitamin D"]);
+    expect(text(el)).to.contain("Tick any you did take.");
+    expect(act(el, "confirm").textContent.trim()).to.equal("Skip the whole dose");
+    boxes[1].click();
+    await el.updateComplete;
+    expect(act(el, "confirm").textContent.trim()).to.equal("Mark 1 taken, skip the rest");
+    await click(el, "[data-action='confirm']");
+    expect(services.at(-1)).to.deep.equal(
+      [API, "mark_given", { entity_id: SWITCH, skipped: ["Magnesium"] }]);
+  });
+
+  it("skips the whole dose when nothing is ticked, and offers a group's medications", async () => {
+    const states = sonaStates();
+    states[SWITCH].attributes.medications = "Morning pills";
+    const detail = { ...DETAIL, groups: [{ name: "Morning pills", meds: ["NAC", "Choline"] }] };
+    const { el, services } = await one({}, states, undefined, detail);
+    await click(el, "[data-action='skip']");
+    const boxes = [...el.shadowRoot.querySelectorAll(".confirm input[type='checkbox']")];
+    expect(boxes.map((b: any) => b.labels[0].textContent.trim())).to.deep.equal(["Choline", "NAC"]);
+    await click(el, "[data-action='confirm']");
+    expect(services.at(-1)).to.deep.equal([API, "skip_today", { entity_id: SWITCH }]);
+  });
+
+  it("shows which medications were left out of a dose that was marked taken", async () => {
+    const states = sonaStates();
+    Object.assign(states[SWITCH], { state: "on" });
+    Object.assign(states[SWITCH].attributes, { medications: "Vitamin D, Magnesium", skipped: ["Magnesium"] });
+    const { el } = await one({}, states);
+    expect(q(el, ".item").textContent.replace(/\s+/g, " ")).to.contain("Not taken: Magnesium");
+  });
+
   it("lets a skipped dose be un-skipped and a taken dose be undone", async () => {
     const states = sonaStates();
     states[SWITCH].attributes.skipped_today = true;
@@ -381,6 +418,34 @@ describe("Pill Watch panel: schedule, supplies, medications", () => {
     expect(q(el, ".editor [role='alert']").textContent).to.contain("time: invalid_time");
   });
 
+  it("always lists things A to Z, and the schedule by time", async () => {
+    const detail = { ...DETAIL,
+      doses: [
+        { time: "20:00", meds: "Zinc", schedule_type: "weekdays", days: ["mon"] },
+        { time: "08:00", meds: "Vitamin D", schedule_type: "weekdays", days: ["mon"] },
+      ],
+      medications: [{ med_name: "Zinc" }, { med_name: "aspirin" }, { med_name: "Vitamin D" }],
+      groups: [{ name: "Night", meds: ["Zinc"] }, { name: "Day", meds: ["aspirin"] }],
+      supplies: [
+        { supply_med: "Zinc", supply_units: 5, supply_per_dose: 1, supply_threshold: 1, supply_refill_to: 5 },
+        { supply_med: "aspirin", supply_units: 5, supply_per_dose: 1, supply_threshold: 1, supply_refill_to: 5 },
+      ] };
+    const { el } = await one({}, sonaStates(), undefined, detail);
+    const titles = (card: string) => [...el.shadowRoot.querySelectorAll(`${card} .item .name`)]
+      .map((n: any) => n.textContent.replace(n.querySelector(".meta")?.textContent || "", "").trim().split(/\s{2,}/)[0]);
+    await goto(el, "medications");
+    expect(titles("[data-card='medications']")).to.deep.equal(["aspirin", "Vitamin D", "Zinc"]);
+    expect(titles("[data-card='groups']")).to.deep.equal(["Day", "Night"]);
+    await goto(el, "supplies");
+    expect(titles(".card")).to.deep.equal(["aspirin", "Zinc"]);
+    await goto(el, "schedule");
+    const times = [...el.shadowRoot.querySelectorAll(".card .item .time")].map((n: any) => n.textContent.trim());
+    expect(times).to.deep.equal(["8:00 AM", "8:00 PM"]);
+    // Editing the first row shown still edits that dose, not the first one stored.
+    await click(el, "[data-action='edit']");
+    expect(el.editing).to.deep.equal({ kind: "dose", key: 1 });
+  });
+
   it("keeps Delete out of the row: only inside the editor, and it asks first", async () => {
     let removed: any;
     const { el } = await one({ [`${API}/dose/remove`]: (m: any) => { removed = m; return {}; } });
@@ -607,7 +672,7 @@ describe("Pill Watch panel: groups and amounts", () => {
     expect(groups).to.contain("Used by 1 dose");
     const meds = [...el.shadowRoot.querySelectorAll("[data-card='medications'] .item .name")]
       .map((n: any) => n.textContent.replace(n.querySelector(".meta").textContent, "").trim());
-    expect(meds).to.deep.equal(["NAC", "Milk Thistle"]);
+    expect(meds).to.deep.equal(["Milk Thistle", "NAC"]); // A to Z
   });
 
   it("saves a group with an amount for each medication", async () => {
@@ -823,8 +888,9 @@ describe("Pill Watch panel: alerts and setup", () => {
     await goto(el, "setup");
     expect(text(el)).to.contain("Who to notify");
     const offered = [...el.shadowRoot.querySelectorAll("ha-form")].flatMap((f: any) => f.schema.map((x: any) => x.name));
-    expect(offered).to.include.members(["skip_buttons", "pause_switches", "streak"]);
+    expect(offered).to.include.members(["pause_switches", "streak"]);
     expect(offered).not.to.include("plan_view"); // never shown anywhere in the panel
+    expect(offered).not.to.include("skip_buttons"); // replaced by choosing what was taken when skipping
     el.setupForm = { ...el.setupForm, pause_switches: false, reset_time: "03:00:00" };
     await el.updateComplete;
     expect(text(el)).to.contain("Every paused dose is resumed.");

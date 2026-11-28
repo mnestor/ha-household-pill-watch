@@ -81,7 +81,6 @@ const LABELS: Record<string, string> = {
   travels_with: "Travels with",
   patient_type: "This is a",
   notify: "Send reminders to",
-  skip_buttons: "Skip button for each medication",
   pause_switches: "Pause switch for each dose",
   streak: "Streak counter",
   time_format: "Time format",
@@ -105,7 +104,6 @@ const HELPERS: Record<string, string> = {
   travels_with: "While Whereabouts is Travelling, doses follow this person's time zone.",
   patient_type: "Pets say \"Given\" instead of \"Taken\" and get a Pet care tab.",
   notify: "The Home Assistant notify service that receives the reminders, usually the phone's.",
-  skip_buttons: "When a dose has several medications, adds a button to mark it while leaving one out.",
   pause_switches: "Pauses one dose until you resume it. A paused dose sends no reminders and is not counted missed.",
   streak: "Counts days in a row with every dose marked.",
   reset_time: "Doses go back to not marked at this time. Keep it between the last dose of one day and the first of the next.",
@@ -150,6 +148,7 @@ export class HouseholdPillWatchPanel extends LitElement {
   @state() acting = ""; // the entity or item a tap is being applied to
   @state() confirming = ""; // the inline question that is open, if any
   @state() refillAmount = 0; // how many came, while a refill question is open
+  @state() tookAnyway: string[] = []; // ticked while skipping: taken after all
   @state() leaving: (() => void) | null = null; // where the user was going, held by unsaved changes
 
   private _loaded = false;
@@ -885,6 +884,47 @@ export class HouseholdPillWatchPanel extends LitElement {
       <div><strong>! Can't tell if reminders are on.</strong></div>${toAlerts("Check alerts")}</div>${clock}`;
   }
 
+  /** Skipping a dose of several medications: tick the ones that were taken
+   * after all. Nothing ticked skips the whole dose; anything ticked marks the
+   * dose with the rest left out, so their supplies are not counted down. */
+  private askSkip(id: string, meds: string[], what: string) {
+    const word = this.word();
+    const close = () => { this.confirming = ""; };
+    const took = this.tookAnyway.filter((m) => meds.includes(m));
+    const toggle = (med: string, on: boolean) => {
+      this.tookAnyway = on ? [...this.tookAnyway, med] : this.tookAnyway.filter((m) => m !== med);
+    };
+    const go = async () => {
+      const taken = this.tookAnyway.filter((m) => meds.includes(m));
+      const skipped = meds.filter((m) => !taken.includes(m));
+      close();
+      if (!taken.length || !skipped.length) {
+        // All ticked is simply the whole dose; none ticked is a plain skip.
+        return taken.length
+          ? this.act("switch", "turn_on", id, `Marked ${word}: ${what}`)
+          : this.act(API, "skip_today", id, `Skipped for today: ${what}`);
+      }
+      return this.act(API, "mark_given", id,
+        `Marked ${word}: ${taken.join(", ")}. Skipped: ${skipped.join(", ")}`, { skipped });
+    };
+    return html`<div class="confirm" role="group" aria-label="Skip this dose"
+        @keydown=${(ev: KeyboardEvent) => { if (ev.key === "Escape") close(); }}>
+      <div>Skip this dose today? Tick any you did take.</div>
+      <div class="checks">
+        ${meds.map((med) => html`<label class="check"><input type="checkbox"
+          .checked=${took.includes(med)}
+          @change=${(ev: any) => toggle(med, ev.target.checked)}><span>${med}</span></label>`)}
+      </div>
+      <div class="item-actions">
+        <button class=${took.length ? "primary" : ""} data-action="confirm" ?disabled=${this.busy} @click=${go}>
+          ${!took.length ? "Skip the whole dose"
+            : took.length === meds.length ? `Mark all ${word}`
+            : `Mark ${took.length} ${word}, skip the rest`}</button>
+        <button data-safe data-action="keep" @click=${close}>Keep dose</button>
+      </div>
+    </div>`;
+  }
+
   private renderDose(s: any, now: number) {
     const e = this.detail.entities || {};
     const status = doseStatus(s, now);
@@ -901,9 +941,13 @@ export class HouseholdPillWatchPanel extends LitElement {
     const loud = status.key === "due" || status.key === "missed";
     const inside = membersLine(String(meds || ""), this.detail.groups, s.attributes.amounts);
     let actions: unknown = nothing;
+    const inDose = aToZ(expandMeds(String(meds || ""), this.detail.groups));
+    const left: string[] = s.attributes.skipped || [];
     if (this.confirming === `skip:${id}`) {
-      actions = this.ask("Skip this dose today? No more reminders for it today.", "Skip dose", "Keep dose",
-        () => this.act(API, "skip_today", id, `Skipped for today: ${what}`));
+      actions = inDose.length > 1
+        ? this.askSkip(id, inDose, what)
+        : this.ask("Skip this dose today? No more reminders for it today.", "Skip dose", "Keep dose",
+            () => this.act(API, "skip_today", id, `Skipped for today: ${what}`));
     } else if (status.key === "given") {
       actions = html`<div class="item-actions"><button class="quiet" data-action="undo" ?disabled=${busy}
         aria-label="Undo ${word}: ${what}"
@@ -924,14 +968,16 @@ export class HouseholdPillWatchPanel extends LitElement {
           aria-label="Mark ${word}: ${what}"
           @click=${() => this.act("switch", "turn_on", id, `Marked ${word}: ${what}`)}>Mark ${word}</button>
         ${asNeeded ? nothing : html`<button data-action="skip" ?disabled=${busy} aria-label="Skip today: ${what}"
-          @click=${() => { this.confirming = `skip:${id}`; }}>Skip today</button>`}
+          @click=${() => { this.tookAnyway = []; this.confirming = `skip:${id}`; }}>Skip today</button>`}
       </div>`;
     }
     return html`<div class="item">
       <div class="item-what">
         <span class="time">${time}</span>
         <span class="chip ${status.key}">${this.chipLabel(status, s)}</span>
-        <span class="name">${meds}${inside ? html`<span class="meta">${inside}</span>` : nothing}</span>
+        <span class="name">${meds}${inside ? html`<span class="meta">${inside}</span>` : nothing}
+          ${status.key === "given" && left.length
+            ? html`<span class="meta">Not ${word}: ${aToZ(left).join(", ")}</span>` : nothing}</span>
       </div>
       ${actions}
     </div>`;
@@ -1107,7 +1153,11 @@ export class HouseholdPillWatchPanel extends LitElement {
       (v) => (this.form = this.withAmounts(v, this.ownMeds(v))));
     return html`<div class="card">
       ${(d.doses || []).length
-        ? d.doses.map((dose: any, i: number) => {
+        // Shown by time, then name; "i" stays the dose's place in the saved list.
+        ? d.doses.map((dose: any, i: number) => ({ dose, i }))
+            .sort((a: any, b: any) => String(a.dose.time).localeCompare(String(b.dose.time))
+              || String(a.dose.meds).localeCompare(String(b.dose.meds), undefined, { sensitivity: "base" }))
+            .map(({ dose, i }: any) => {
             // "Take as needed" is set on the medication, not scheduled here.
             if (this.asNeededEntry(dose.meds) === dose) return nothing;
             const open = this.editing?.kind === "dose" && this.editing.key === i;
@@ -1202,7 +1252,8 @@ export class HouseholdPillWatchPanel extends LitElement {
     const form = () => this.haForm(schema, this.form, (v) => (this.form = v));
     return html`<div class="card">
       ${(d.supplies || []).length
-        ? d.supplies.map((s: any) => {
+        ? [...d.supplies].sort((a: any, b: any) =>
+            String(a.supply_med).localeCompare(String(b.supply_med), undefined, { sensitivity: "base" })).map((s: any) => {
             const med = s.supply_med;
             const live = this.supplyLive(med);
             const count = live ? Number(live.state) : Number(s.supply_units);
@@ -1260,7 +1311,8 @@ export class HouseholdPillWatchPanel extends LitElement {
   private renderMedications() {
     const d = this.detail;
     const details = new Map((d.medications || []).map((m: any) => [m.med_name, m]));
-    const meds = allMedications(d.doses, d.medications, d.groups);
+    const meds = allMedications(d.doses, d.medications, d.groups)
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
     const fields = ["full_name", "strength", "brand", "prescribed_for", "dosage"];
     const adding = this.editing?.kind === "medication" && this.editing.key === null;
     // Doctors already entered are offered, so a name is typed once.
@@ -1334,7 +1386,7 @@ export class HouseholdPillWatchPanel extends LitElement {
       <h3>Groups</h3>
       ${groups.length ? nothing : html`<div class="meta">A group is a named set of medications, like "Morning pills",
         with how many of each. Put the group on a dose and one tap marks them all.</div>`}
-      ${groups.map((g) => {
+      ${[...groups].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" })).map((g) => {
         const used = (d.doses || [])
           .filter((dose: any) => splitMedications(String(dose.meds || "")).includes(g.name)).length;
         const open = this.editing?.kind === "group" && this.editing.key === g.name;
@@ -1540,7 +1592,7 @@ export class HouseholdPillWatchPanel extends LitElement {
     const cared = !this.detail.person; // reminded through caretakers, not their own phone
     const notify = [{ name: "notify", required: !cared, selector: { select: { mode: "dropdown", custom_value: true,
       options: this.detail.notify_services || [] } } }];
-    const extras = ["skip_buttons", "pause_switches", "streak"]
+    const extras = ["pause_switches", "streak"]
       .map((key) => ({ name: key, selector: { boolean: {} } }));
     const display = [
       { name: "time_format", required: true, selector: { select: { mode: "dropdown",
@@ -1683,6 +1735,9 @@ export class HouseholdPillWatchPanel extends LitElement {
     button:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid var(--primary-color);
       outline-offset: 2px; }
     a { color: inherit; }
+    .checks { display: flex; flex-direction: column; }
+    .check { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
+    .check input { width: 24px; height: 24px; margin: 0; accent-color: var(--primary-color); }
     .field { display: flex; flex-direction: column; gap: 4px; }
     .field input { min-height: 44px; padding: 0 12px; border-radius: 8px; font: inherit; font-size: 16px;
       max-width: 160px; border: 1px solid color-mix(in srgb, var(--primary-text-color) 50%, transparent);

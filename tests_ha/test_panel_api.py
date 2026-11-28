@@ -261,7 +261,6 @@ async def test_setup_is_read_by_managers_and_saved_by_admins_only(
     assert detail["setup"] == {
         "patient_type": "cat",
         "notify": "x",
-        "skip_buttons": False,
         "pause_switches": False,
         "streak": False,
         "time_format": "12h",
@@ -293,12 +292,16 @@ async def test_setup_is_read_by_managers_and_saved_by_admins_only(
         "setup/save", entry_id=cat.entry_id, setup={"patient_type": "dragon"}
     )
     assert bad["error"]["code"] == "invalid_format"
-    # The pill-box plan is no longer offered: the panel never showed it.
+    # The pill-box plan and per-medication skip buttons are gone.
     gone = await admin.call(
         "setup/save", entry_id=cat.entry_id, setup={"plan_view": True}
     )
     assert gone["error"]["code"] == "invalid_format"
-    assert not cat.options.get("plan_view")
+    gone = await admin.call(
+        "setup/save", entry_id=cat.entry_id, setup={"skip_buttons": True}
+    )
+    assert gone["error"]["code"] == "invalid_format"
+    assert "plan_view" not in cat.options and "skip_buttons" not in cat.options
 
 
 async def test_pause_switches_are_listed_per_dose_and_removed_when_turned_off(

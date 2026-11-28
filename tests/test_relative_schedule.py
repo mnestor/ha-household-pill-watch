@@ -30,7 +30,6 @@ relative_due_at = const.relative_due_at
 expand_doses = const.expand_doses
 is_due = const.is_due
 doses_per_week = const.doses_per_week
-schedule_cadence = const.schedule_cadence
 SCHEDULE_RELATIVE = const.SCHEDULE_RELATIVE
 CONF_RELATIVE_POSITION = const.CONF_RELATIVE_POSITION
 WEEKDAYS = const.WEEKDAYS
@@ -170,15 +169,3 @@ def test_each_expanded_occurrence_counts_as_one_dose_per_week():
     # sums them: doses_per_week per leg = number of active days.
     occ = expand_doses([rel(days=["mon", "wed", "fri"])])[0]
     assert doses_per_week(occ) == 3.0
-
-
-# --- cadence string ---------------------------------------------------------
-
-
-def test_cadence_string():
-    assert schedule_cadence(rel(relative_count=3, relative_offset_hours=5)) == (
-        "3x/day, 5h apart"
-    )
-    assert schedule_cadence(rel(relative_count=2, relative_offset_hours=4.5)) == (
-        "2x/day, 4.5h apart"
-    )

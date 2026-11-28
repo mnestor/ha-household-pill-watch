@@ -19,9 +19,7 @@ from .const import (
     CONF_NOTIFY,
     CONF_PATIENT_TYPE,
     CONF_PAUSE_SWITCHES,
-    CONF_PLAN_VIEW,
     CONF_RESET_TIME,
-    CONF_SKIP_BUTTONS,
     CONF_STREAK,
     CONF_TIME_FORMAT,
     CONF_TRAVEL_MILES,
@@ -33,7 +31,6 @@ from .const import (
     DEFAULT_PATIENT_TYPE,
     DEFAULT_PAUSE_SWITCHES,
     DEFAULT_RESET_TIME,
-    DEFAULT_SKIP_BUTTONS,
     DEFAULT_STREAK,
     DEFAULT_TIME_FORMAT,
     DEFAULT_TRAVEL_MILES,
@@ -94,7 +91,6 @@ def apply_settings(options: dict[str, Any], changes: dict[str, Any]) -> dict[str
 # --- setup: what an administrator decides once per person or pet ----------------------
 
 _FEATURES = {
-    CONF_SKIP_BUTTONS: DEFAULT_SKIP_BUTTONS,
     CONF_PAUSE_SWITCHES: DEFAULT_PAUSE_SWITCHES,
     CONF_STREAK: DEFAULT_STREAK,
 }
@@ -129,9 +125,10 @@ def apply_setup(options: dict[str, Any], changes: dict[str, Any]) -> dict[str, A
     """New options with validated setup changes merged in (raises vol.Invalid)."""
     valid = SETUP_SCHEMA(changes)
     merged = dict(options)
-    # The pill-box plan is no longer offered (the panel never showed it, and it
-    # does not understand groups): any save of the setup switches it off.
-    merged.pop(CONF_PLAN_VIEW, None)
+    # Options of extras that no longer exist (the pill-box plan, the
+    # per-medication skip buttons) are dropped on the next save.
+    for gone in ("plan_view", "skip_buttons"):
+        merged.pop(gone, None)
     for key, value in valid.items():
         if key == CONF_NOTIFY:
             value = str(value).removeprefix("notify.")

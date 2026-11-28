@@ -606,7 +606,7 @@ class MedicationDoseSwitch(SwitchEntity, RestoreEntity):
             "reset_time": self._reset_time,
             "given_at": self._given_at,
             # Suspended until resumed: no reminders, not overdue, left out of the
-            # day summary and the pill-box plan. Persists across the daily reset.
+            # day summary. Persists across the daily reset.
             "paused": self._effective_paused(),
         }
 
@@ -923,7 +923,7 @@ class MedicationDosePauseSwitch(SwitchEntity):
     A thin control over its dose switch's pause flag (the single source of
     truth, persisted there), created only for scheduled doses when the
     pause-switches option is on. On suspends the dose: no reminders, not flagged
-    overdue, left out of the day summary and the pill-box plan, and no supply
+    overdue, left out of the day summary, and no supply
     counted down, until it is switched back off. The suspend survives the daily
     reset and restarts; it is cleared only by resuming or by turning the option
     off.
