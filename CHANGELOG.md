@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.2
+
+- The integration manifest declares its category, Health & wellbeing (`health_wellbeing`), which the Marketplace check asks for.
+
 ## 0.15.1
 
 - The Schedule tab says when each dose is next due: "Next: today, 8:00 PM", "Next: tomorrow, 9:00 AM", "Next: Monday, 8:00 AM" for a weekday dose seen at the weekend, a short date when it is more than a week away, and "Due now", "Missed today", "Paused" or "Not due again" where those apply. Dose switches expose `next_due_date` and `next_due_in_days`.

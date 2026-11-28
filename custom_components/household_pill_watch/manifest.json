@@ -7,6 +7,9 @@
     "panel_custom",
     "wrist_assistant"
   ],
+  "categories": [
+    "health_wellbeing"
+  ],
   "codeowners": [
     "@mnestor"
   ],
@@ -15,5 +18,5 @@
   "integration_type": "service",
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/mnestor/ha-household-pill-watch/issues",
-  "version": "0.15.1"
+  "version": "0.15.2"
 }
