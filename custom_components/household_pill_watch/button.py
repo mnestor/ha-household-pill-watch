@@ -32,6 +32,7 @@ from homeassistant.util import slugify
 from .clock_runtime import entity_local, entity_now
 from .const import (
     CONF_DOSES,
+    CONF_GROUPS,
     CONF_DOSE_UNITS,
     CONF_MEDS,
     CONF_PATIENT,
@@ -53,6 +54,7 @@ from .const import (
     CONF_PERSON,
     SERVICE_LOG_DOSE,
     SERVICE_MARK_GIVEN,
+    dose_amounts,
     partial_skip_meds,
 )
 
@@ -86,6 +88,7 @@ async def async_setup_entry(
             str(dose[CONF_TIME])[:5],
             str(dose[CONF_MEDS]),
             dose.get(CONF_DOSE_UNITS),
+            dose_amounts(dose, entry.options.get(CONF_GROUPS)),
         )
         for dose in doses
         if (dose.get(CONF_SCHEDULE_TYPE) or "") == SCHEDULE_PRN
@@ -193,10 +196,13 @@ class MedicationLogDoseButton(ButtonEntity):
         time: str,
         meds: str,
         dose_units: float = 0,
+        amounts: dict[str, float] | None = None,
     ) -> None:
         self._patient = patient
         self._meds = meds
         self._dose_units = float(dose_units or 0)
+        # How many of each medication one logged dose uses, where stated.
+        self._amounts = dict(amounts or {})
         self._attr_name = f"Log {meds} dose"
         self._attr_unique_id = f"{entry.entry_id}_logdose_{slugify(time + '_' + meds)}"
         self._attr_device_info = {
@@ -225,6 +231,7 @@ class MedicationLogDoseButton(ButtonEntity):
                 "patient": self._patient,
                 "medications": self._meds,
                 "dose_units": self._dose_units,
+                "amounts": self._amounts,
                 "logged_at": when.isoformat(),
             },
         )

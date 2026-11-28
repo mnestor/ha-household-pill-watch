@@ -184,6 +184,8 @@ class MedicationSupplyNumber(NumberEntity, RestoreEntity):
             supply.get(CONF_SUPPLY_REFILLS, DEFAULT_SUPPLY_REFILLS) or 0
         )
         self._refills_remaining = self._refills_cfg
+        # The day the Refill button was last used (ISO date), kept across reloads.
+        self._last_refill: str | None = None
         # dose entity_id -> medication-day already counted, to avoid double-count.
         self._consumed: dict[str, str] = {}
         # dose entity_id -> amount decremented today, so an un-mark restores exactly.
@@ -213,6 +215,7 @@ class MedicationSupplyNumber(NumberEntity, RestoreEntity):
             "doses_left": self._doses_left(),
             "est_runout_date": self._est_runout_date(),
             "low": self._value <= self._threshold,
+            "last_refill": self._last_refill,
             # Persisted so per-dose decrement tracking survives an entry reload
             # or restart (see the class docstring).
             "consumed": dict(self._consumed),
@@ -306,6 +309,7 @@ class MedicationSupplyNumber(NumberEntity, RestoreEntity):
                         self._consumed_amount[str(key)] = float(val)
                     except (TypeError, ValueError):
                         pass
+            self._last_refill = last.attributes.get("last_refill") or None
             # Keep the live refills count across reloads, but reset to the new
             # configured value when the prescription's refill count was edited.
             self._refills_remaining = restore_refills(
@@ -353,7 +357,11 @@ class MedicationSupplyNumber(NumberEntity, RestoreEntity):
         meds = event.data.get("medications")
         if meds is None or not meds_contains(meds, self._med, self._groups):
             return
-        amount = dose_consumption(event.data.get("dose_units"), self._per_dose)
+        stated = med_amount(event.data.get("amounts"), self._med)
+        amount = dose_consumption(
+            stated if stated is not None else event.data.get("dose_units"),
+            self._per_dose,
+        )
         self._value, _ = apply_consumption(self._value, amount)
         self.async_write_ha_state()
 
@@ -377,6 +385,7 @@ class MedicationSupplyNumber(NumberEntity, RestoreEntity):
                 self._reset_consumption_baseline()
             # Adding a package leaves earlier consumption/refunds valid; retain
             # their ledger across both reconciliation and entity restoration.
+            self._last_refill = entity_now(self).date().isoformat()
             # Using a refill spends one of the prescription's refills.
             if self._refills_cfg > 0:
                 self._refills_remaining = next_refills_remaining(

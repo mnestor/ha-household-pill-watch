@@ -6,7 +6,7 @@
 // whom: a user manages their own entry and the pets they care for; admins
 // manage everyone. Visual rules live in DESIGN.md at the repository root.
 import { LitElement, css, html, nothing } from "lit";
-import { customElement, property, state } from "lit/decorators.js";
+import { property, state } from "lit/decorators.js";
 import {
   AMOUNT,
   allMedications,
@@ -127,7 +127,6 @@ const TYPES = opts([
 const NUM = (min: number, max: number, step = 1) => ({ number: { min, max, step, mode: "box" } });
 const snap = (value: any) => JSON.stringify(value ?? null);
 
-@customElement("household-pill-watch-panel")
 export class HouseholdPillWatchPanel extends LitElement {
   @property({ attribute: false }) hass: any;
   @property({ type: Boolean }) narrow = false;
@@ -395,11 +394,18 @@ export class HouseholdPillWatchPanel extends LitElement {
     return entityId ? this.hass?.states?.[entityId] : undefined;
   }
 
+  /** As-needed medications: no schedule, logged when one is taken. */
+  private asNeeded(entities: any): any[] {
+    return (entities?.dose_switches || [])
+      .map((id: string) => this.st(id))
+      .filter((s: any) => s && s.attributes.medications !== undefined && s.attributes.schedule_type === "prn");
+  }
+
   private todayDoses(entities: any): any[] {
     return (entities?.dose_switches || [])
       .map((id: string) => this.st(id))
       .filter((s: any) => s && s.attributes.medications !== undefined)
-      .filter((s: any) => s.attributes.scheduled_today || s.attributes.schedule_type === "prn")
+      .filter((s: any) => s.attributes.scheduled_today && s.attributes.schedule_type !== "prn")
       .sort((a: any, b: any) =>
         String(a.attributes.scheduled_at || a.attributes.dose_time).localeCompare(
           String(b.attributes.scheduled_at || b.attributes.dose_time),
@@ -896,6 +902,45 @@ export class HouseholdPillWatchPanel extends LitElement {
     </div>`;
   }
 
+  /** Medications with no schedule: one button to log a dose when it is taken.
+   * Logging cannot be undone, so it asks first. */
+  private renderAsNeeded() {
+    const e = this.detail.entities || {};
+    const doses = this.asNeeded(e);
+    if (!doses.length) return nothing;
+    const format = this.detail.setup?.time_format || "12h";
+    return html`<div class="card" data-card="as-needed">
+      <h3>As needed</h3>
+      ${doses.map((s: any) => {
+        const id = s.entity_id;
+        const meds = String(s.attributes.medications || "");
+        const roles = e.as_needed?.[id] || {};
+        const inside = membersLine(meds, this.detail.groups, s.attributes.amounts);
+        const count = Number(this.st(roles.doses_today)?.state) || 0;
+        const last = wallTime(this.st(roles.last_taken)?.state, format);
+        const names = expandMeds(meds, this.detail.groups);
+        const supply = names.length === 1 ? this.supplyLive(names[0]) : undefined;
+        const left = supply ? ` ${Number(supply.state)} on hand.` : "";
+        const over = this.st(roles.guard)?.state === "on";
+        const log = () => roles.log
+          ? this.act("button", "press", roles.log, `Logged: ${meds}`)
+          : this.act("switch", "turn_on", id, `Logged: ${meds}`);
+        return html`<div class="item">
+          <div class="item-what">
+            <span class="name">${meds}${inside ? html`<span class="meta">${inside}</span>` : nothing}
+              <span class="meta">${count ? `${count} today${last ? ` · last ${last}` : ""}` : "None today"}</span></span>
+            ${over ? html`<span class="chip missed">Limit reached</span>` : nothing}
+          </div>
+          ${this.confirming === `log:${id}`
+            ? this.ask(`Log a dose of ${meds} now?${left}`, "Log dose", "Cancel", log)
+            : html`<div class="item-actions"><button class="grow" data-action="log" aria-label="Log a dose: ${meds}"
+                ?disabled=${this.acting === (roles.log || id)}
+                @click=${() => { this.confirming = `log:${id}`; }}>Log a dose</button></div>`}
+        </div>`;
+      })}
+    </div>`;
+  }
+
   private renderToday() {
     const e = this.detail.entities || {};
     const now = Date.now();
@@ -906,8 +951,15 @@ export class HouseholdPillWatchPanel extends LitElement {
     return html`
       ${this.renderReminderState()}
       <div class="card">
-        ${doses.length ? doses.map((s: any) => this.renderDose(s, now)) : html`<div class="muted">No doses today.</div>`}
+        ${doses.length
+          ? doses.map((s: any) => this.renderDose(s, now))
+          : (this.detail.doses || []).length
+            ? html`<div class="muted">No doses today.</div>`
+            : html`<div class="muted">No doses set up yet.</div>
+                <div class="item-actions add"><button class="primary" data-action="first-dose"
+                  @click=${() => this.leave(() => { this.tab = "schedule"; this.editDose(null); })}>Set up a dose</button></div>`}
       </div>
+      ${this.renderAsNeeded()}
       <div class="card">
         <h3>Controls</h3>
         ${skipNext
@@ -978,7 +1030,8 @@ export class HouseholdPillWatchPanel extends LitElement {
         selector: { select: { mode: "dropdown", options: opts([
           ["weekdays", "On days of the week"], ["interval", "Every N days"],
           ["cycle", "On/off cycle"], ["monthly", "Monthly"],
-          ["relative", "Several a day, timed from the last"], ["prn", "As needed"],
+          ["relative", "Several a day, timed from the last"],
+          ["prn", "As needed (no schedule: log it when taken)"],
         ]) } },
       },
       ...typeFields(this.form.schedule_type).map((k) => all[k]),
@@ -1058,7 +1111,9 @@ export class HouseholdPillWatchPanel extends LitElement {
   private renderSupplies() {
     const d = this.detail;
     const e = d.entities || {};
-    const meds = doseMedications(d.doses, d.groups);
+    // A supply belongs to a medication on the list; doses use it up.
+    const meds = allMedications(d.doses, d.medications, d.groups).map((m) => m.name);
+    const onDose = new Set(doseMedications(d.doses, d.groups));
     const tracked = new Set((d.supplies || []).map((s: any) => s.supply_med));
     const untracked = meds.filter((m) => !tracked.has(m));
     const adding = this.editing?.kind === "supply" && !this.editing.key;
@@ -1087,10 +1142,17 @@ export class HouseholdPillWatchPanel extends LitElement {
             const to = s.supply_refill_add ? count + Number(s.supply_refill_to) : Number(s.supply_refill_to);
             const open = this.editing?.kind === "supply" && this.editing.key === med;
             const asking = this.confirming === `refill:${med}`;
+            const dates = [
+              live?.attributes?.last_refill && `Refilled ${live.attributes.last_refill}`,
+              live?.attributes?.est_runout_date && `runs out about ${live.attributes.est_runout_date}`,
+            ].filter(Boolean).join(" · ");
             return html`<div class="item">
               <div class="item-what">
                 <span class="name">${med}
-                  <span class="meta">${count}${unit} on hand · warn at ${s.supply_threshold}</span></span>
+                  <span class="meta">${count}${unit} on hand · warn at ${s.supply_threshold}</span>
+                  ${dates ? html`<span class="meta">${dates}</span>` : nothing}
+                  ${onDose.has(med) ? nothing
+                    : html`<span class="meta">Not on a dose yet, so nothing counts it down.</span>`}</span>
                 ${low ? html`<span class="chip missed">Low</span>` : nothing}
               </div>
               ${open ? nothing : asking
@@ -1113,7 +1175,7 @@ export class HouseholdPillWatchPanel extends LitElement {
               : nothing}`;
           })
         : html`<div class="muted">No supplies tracked yet.${meds.length
-            ? "" : " Add a dose first: a supply belongs to a medication on the schedule."}</div>`}
+            ? "" : " Add a medication first: a supply belongs to a medication."}</div>`}
       ${adding
         ? html`<div class="editor"><h3 tabindex="-1">Track a supply</h3>${form()}
             ${this.formFooter("Save supply", () => this.saveSupply(), this.cancelEdit)}</div>`
@@ -1536,6 +1598,18 @@ export class HouseholdPillWatchPanel extends LitElement {
       border: 1px solid color-mix(in srgb, var(--primary-text-color) 50%, transparent);
       background: var(--card-background-color); color: var(--primary-text-color); }
   `;
+}
+
+// After an update Home Assistant loads the new script into tabs that are
+// still open and already have the old panel defined. An element cannot be
+// defined twice, so keep the old one working and ask for a refresh.
+const TAG = "household-pill-watch-panel";
+if (!customElements.get(TAG)) {
+  customElements.define(TAG, HouseholdPillWatchPanel);
+} else {
+  document.querySelector("home-assistant")?.dispatchEvent(new CustomEvent("hass-notification", {
+    detail: { message: "Pill Watch was updated. Refresh this page to use the new version.", duration: 0 },
+  }));
 }
 
 declare global {

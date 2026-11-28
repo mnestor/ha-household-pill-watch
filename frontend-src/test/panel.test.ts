@@ -165,6 +165,15 @@ describe("Pill Watch panel: today", () => {
     expect(services.at(-1)).to.deep.equal(["switch", "turn_off", { entity_id: "switch.sonia_pause_vitamin_d" }]);
   });
 
+  it("offers to set up the first dose when there are none", async () => {
+    const detail = { ...DETAIL, doses: [], entities: { ...DETAIL.entities, dose_switches: [] } };
+    const { el } = await one({}, sonaStates(), undefined, detail);
+    expect(text(el)).to.contain("No doses set up yet.");
+    await click(el, "[data-action='first-dose']");
+    expect(el.tab).to.equal("schedule");
+    expect(el.editing).to.deep.equal({ kind: "dose", key: null });
+  });
+
   it("warns on Today when reminders are only being logged, and leads to Alerts", async () => {
     const { el } = await one();
     expect(text(el)).to.contain("Reminders are in test mode");
@@ -199,6 +208,48 @@ describe("Pill Watch panel: today", () => {
     await click(el, "[data-action='remind-here']");
     expect(sent.at(-1)).to.deep.include({ type: `${API}/place/add`, entry_id: "e-sonia" });
     expect(toasts.at(-1)).to.contain("Trip spot 1");
+  });
+});
+
+describe("Pill Watch panel: as-needed medications", () => {
+  const PRN = "switch.sonia_sumatriptan_as_needed";
+  const LOG = "button.sonia_log_sumatriptan_dose";
+  const setup = () => {
+    const states = sonaStates();
+    states[PRN] = { entity_id: PRN, state: "off",
+      attributes: { medications: "Sumatriptan", schedule_type: "prn", time_format: "12h" } };
+    states["sensor.sonia_sumatriptan_doses_today"] = { state: "1", attributes: {} };
+    states["sensor.sonia_sumatriptan_last_taken"] = { state: "2026-11-28T15:10:00-05:00", attributes: {} };
+    states["number.sonia_sumatriptan_supply"] = { state: "4", attributes: {} };
+    const entities = { ...DETAIL.entities, dose_switches: [SWITCH, PRN],
+      supplies: { ...DETAIL.entities.supplies, sumatriptan: "number.sonia_sumatriptan_supply" },
+      as_needed: { [PRN]: { log: LOG, doses_today: "sensor.sonia_sumatriptan_doses_today",
+        last_taken: "sensor.sonia_sumatriptan_last_taken" } } };
+    return { states, detail: { ...DETAIL, entities } };
+  };
+
+  it("logs an as-needed dose with its button, after asking, and says how many are left", async () => {
+    const { states, detail } = setup();
+    const { el, services } = await one({}, states, undefined, detail);
+    const card = q(el, "[data-card='as-needed']");
+    const words = card.textContent.replace(/\s+/g, " ");
+    expect(words).to.contain("Sumatriptan");
+    expect(words).to.contain("1 today · last 3:10 PM");
+    expect(card.querySelector("[data-action='taken']")).to.equal(null); // not a scheduled dose
+    await click(el, "[data-action='log']");
+    expect(text(el)).to.contain("Log a dose of Sumatriptan now? 4 on hand.");
+    expect(services.length).to.equal(0);
+    await click(el, "[data-action='confirm']");
+    expect(services.at(-1)).to.deep.equal(["button", "press", { entity_id: LOG }]);
+  });
+
+  it("keeps as-needed medications out of today's due and upcoming counts", async () => {
+    const { states, detail } = setup();
+    const patient = { ...PATIENT, entities: detail.entities };
+    const { el } = await mount({ [`${API}/patients`]: [patient, CAT] }, states);
+    const row = q(el, ".patient-row").textContent;
+    expect(row).to.contain("1 due");
+    expect(row).not.to.contain("upcoming");
   });
 });
 
@@ -307,6 +358,32 @@ describe("Pill Watch panel: schedule, supplies, medications", () => {
     const meds = schema.find((f: any) => f.name === "meds");
     expect(meds.selector.select.options).to.deep.equal(["Vitamin D", "Ibuprofen"]);
     expect(schema.map((f: any) => f.name)).to.include("ask_units");
+  });
+
+  it("offers every medication on the list for supply tracking, on a dose or not", async () => {
+    const detail = { ...DETAIL, supplies: [],
+      medications: [...DETAIL.medications, { med_name: "Ibuprofen" }] };
+    const { el } = await one({}, sonaStates(), undefined, detail);
+    await goto(el, "supplies");
+    await click(el, "[data-action='add']");
+    const med = q(el, ".editor ha-form").schema.find((f: any) => f.name === "supply_med");
+    expect(med.selector.select.options).to.deep.equal(["Vitamin D", "Ibuprofen"]);
+  });
+
+  it("says when a tracked medication is on no dose, so nothing counts it down", async () => {
+    const detail = { ...DETAIL, doses: [] };
+    const { el } = await one({}, sonaStates(), undefined, detail);
+    await goto(el, "supplies");
+    expect(text(el)).to.contain("Not on a dose yet, so nothing counts it down");
+  });
+
+  it("shows when a supply was last refilled and about when it runs out", async () => {
+    const states = sonaStates();
+    states["number.sonia_vitamin_d_supply"].attributes = {
+      last_refill: "2026-11-20", est_runout_date: "2027-01-09" };
+    const { el } = await one({}, states);
+    await goto(el, "supplies");
+    expect(text(el)).to.contain("Refilled 2026-11-20 · runs out about 2027-01-09");
   });
 
   it("asks before a refill, in the row, with the numbers", async () => {
@@ -648,5 +725,23 @@ describe("Pill Watch panel: alerts and setup", () => {
     expect(text(el)).to.contain("Every paused dose is resumed.");
     await click(el, "[data-action='save']");
     expect(saved.setup).to.deep.include({ pause_switches: false, reset_time: "03:00", patient_type: "person" });
+  });
+});
+
+describe("Pill Watch panel: surviving an update", () => {
+  it("loads a second time without throwing, and asks for a refresh", async () => {
+    // After an update Home Assistant imports the new script into a tab that
+    // already defined the element. Defining it again must not throw.
+    const messages: string[] = [];
+    const root = document.createElement("home-assistant");
+    document.body.append(root);
+    root.addEventListener("hass-notification", (ev: any) => messages.push(ev.detail.message));
+    try {
+      const again = "../src/panel.ts?again=1"; // a second copy of the script
+      await import(again);
+      expect(messages.at(-1)).to.contain("Refresh");
+    } finally {
+      root.remove();
+    }
   });
 });

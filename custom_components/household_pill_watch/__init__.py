@@ -27,7 +27,10 @@ from .websocket import async_register as websocket_register
 from .clock_runtime import DATA_CLOCKS, async_notify_zone_change
 from .const import (
     CONF_DOSES,
+    CONF_GROUP_MEDS,
     CONF_GROUPS,
+    CONF_MED_NAME,
+    CONF_MEDICATIONS,
     CONF_MEDS,
     CONF_PATIENT,
     CONF_PHONE_DEVICE,
@@ -182,12 +185,25 @@ def _check_supply_issues(hass: HomeAssistant, entry: ConfigEntry) -> None:
     patient = entry.data[CONF_PATIENT]
     meds_strings = [d.get(CONF_MEDS, "") for d in entry.options.get(CONF_DOSES, [])]
     groups = entry.options.get(CONF_GROUPS)
+    # A supply for a medication that is on the list but on no dose yet is
+    # normal (it is tracked first, scheduled later); only a name that matches
+    # nothing at all is worth a warning.
+    listed = {
+        str(m.get(CONF_MED_NAME, "")).strip().lower()
+        for m in entry.options.get(CONF_MEDICATIONS) or []
+    } | {
+        str(m).strip().lower()
+        for g in groups or []
+        for m in g.get(CONF_GROUP_MEDS) or []
+    }
     prefix = f"supply_no_dose_{entry.entry_id}_"
     current: set[str] = set()
     for supply in entry.options.get(CONF_SUPPLIES, []):
         med = str(supply.get(CONF_SUPPLY_MED, "")).strip()
         if not med or any(meds_contains(ms, med, groups) for ms in meds_strings):
             continue
+        if med.lower() in listed:
+            continue  # on the medication list, just not on a dose yet
         issue_id = f"{prefix}{slugify(med)}"
         current.add(issue_id)
         ir.async_create_issue(

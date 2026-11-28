@@ -169,7 +169,6 @@ async def test_remind_me_here_button(hass: HomeAssistant, freezer) -> None:
     assert len(hass.states.get("sensor.mike_alerts").attributes["places"]) == 1
 
 
-
 async def test_phone_select_lists_person_phones_and_switches(
     hass: HomeAssistant, freezer
 ) -> None:

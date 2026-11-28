@@ -168,6 +168,15 @@ def _entities(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
     dose_switches, skip_buttons, refill_buttons, supplies = [], {}, {}, {}
     by_rest: dict[str, str] = {}
     pauses: dict[str, str] = {}
+    # An as-needed dose is logged with a button, not marked with its switch;
+    # these are its button and counters, by the dose's slug.
+    logging: dict[str, dict[str, str]] = {}
+    as_needed_roles = {
+        ("button", "logdose_"): "log",
+        ("sensor", "lasttaken_"): "last_taken",
+        ("sensor", "dosestoday_"): "doses_today",
+        ("binary_sensor", "doseguard_"): "guard",
+    }
     eid = entry.entry_id
     for e in er.async_entries_for_config_entry(er.async_get(hass), eid):
         uid = str(e.unique_id)
@@ -175,6 +184,9 @@ def _entities(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
             if e.domain == domain and uid == f"{eid}{suffix}":
                 roles[role] = e.entity_id
         rest = uid.removeprefix(f"{eid}_")
+        for (domain, prefix), role in as_needed_roles.items():
+            if e.domain == domain and rest.startswith(prefix):
+                logging.setdefault(rest.removeprefix(prefix), {})[role] = e.entity_id
         if e.domain == "switch" and rest.startswith("pause_"):
             pauses[rest.removeprefix("pause_")] = e.entity_id
         elif e.domain == "switch" and not rest.startswith("skip_next"):
@@ -189,6 +201,12 @@ def _entities(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
     roles.update(
         {
             "dose_switches": sorted(dose_switches),
+            # as-needed dose switch -> its log button and counters
+            "as_needed": {
+                by_rest[rest]: roles
+                for rest, roles in logging.items()
+                if rest in by_rest and "log" in roles
+            },
             # dose switch -> its pause switch (only with the pause feature on)
             "pause_switches": {
                 by_rest[rest]: pause
@@ -201,6 +219,19 @@ def _entities(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
         }
     )
     return roles
+
+
+def _known_medications(options) -> set[str]:
+    """Every medication this person has, lower-cased: those with details,
+    those in a group, and those a dose names."""
+    groups = options.get(CONF_GROUPS)
+    names = {str(m.get(CONF_MED_NAME, "")) for m in options.get(CONF_MEDICATIONS) or []}
+    names |= {str(m) for g in groups or [] for m in g.get(CONF_GROUP_MEDS) or []}
+    for dose in options.get(CONF_DOSES) or []:
+        names |= set(
+            split_medications(expand_medications(str(dose.get(CONF_MEDS, "")), groups))
+        )
+    return {n.strip().lower() for n in names if n.strip()}
 
 
 def _invalid(connection, msg, message: str) -> None:
@@ -345,16 +376,10 @@ def ws_supply_save(hass, connection, msg) -> None:
         return
     raw = msg["supply"]
     med = str(raw.get(CONF_SUPPLY_MED, "")).strip()
-    groups = entry.options.get(CONF_GROUPS)
-    dose_meds = {
-        m
-        for d in entry.options.get(CONF_DOSES) or []
-        for m in split_medications(
-            expand_medications(str(d.get(CONF_MEDS, "")), groups)
-        )
-    }
-    if med not in dose_meds:
-        _invalid(connection, msg, "supply_med: no dose lists this medication")
+    # A supply belongs to a medication on the list; doses use it up. It does
+    # not need a dose yet, but the name has to be one this person has.
+    if med.lower() not in _known_medications(entry.options):
+        _invalid(connection, msg, "supply_med: add this medication to the list first")
         return
     try:
         record = supply_record(med, raw)

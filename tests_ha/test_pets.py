@@ -244,7 +244,6 @@ async def test_everyone_far_away_prompts_pets_with_us_or_boarded(
     assert hass.states.get(SELECT).state == "boarded"
 
 
-
 async def test_pet_alerts_name_the_pet(hass: HomeAssistant, freezer) -> None:
     sonia = async_mock_service(hass, "notify", "mobile_app_sonia_iphone")
     async_mock_service(hass, "notify", "mobile_app_mike_iphone")

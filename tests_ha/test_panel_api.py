@@ -2,6 +2,7 @@
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.household_pill_watch.const import (
@@ -268,7 +269,11 @@ async def test_setup_is_read_by_managers_and_saved_by_admins_only(
         "reset_time": "00:01",
     }
     assert "mobile_app_sonia_iphone" in detail["notify_services"]
-    change = {"patient_type": "dog", "notify": "mobile_app_sonia_iphone", "streak": True}
+    change = {
+        "patient_type": "dog",
+        "notify": "mobile_app_sonia_iphone",
+        "streak": True,
+    }
     msg = await sonia.call("setup/save", entry_id=cat.entry_id, setup=change)
     assert msg["error"]["code"] == "unauthorized"
     assert cat.options["patient_type"] == "cat"
@@ -449,9 +454,7 @@ async def test_stop_a_medication_keeps_details_and_delete_removes_them(
     assert kept["strength"] == "2000 IU"
     assert kept["stopped"]  # the date it was stopped
     assert reg.async_get(evening) is None  # its own dose is gone, with its switch
-    assert reg.async_get_entity_id(
-        "switch", DOMAIN, f"{me.entry_id}_08_00_magnesium"
-    )
+    assert reg.async_get_entity_id("switch", DOMAIN, f"{me.entry_id}_08_00_magnesium")
 
     msg = await sonia.call("medication/remove", entry_id=me.entry_id, name="Vitamin D")
     assert msg["success"], msg
@@ -631,3 +634,142 @@ async def test_each_medication_has_its_own_amount_in_a_group_or_a_dose(
     )
     assert msg["success"], msg
     assert me.options["doses"][0]["amounts"] == {"Vitamin C": 3.0}
+
+
+async def test_a_supply_belongs_to_a_medication_not_to_a_dose(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    """A medication on the list can be tracked before any dose uses it; doses
+    then use the supply up. Only a name nobody knows is refused."""
+    from homeassistant.helpers import issue_registry as ir
+
+    users, entries = await _household(hass)
+    me = entries["Sonia"]
+    sonia = await _client(hass, hass_ws_client, users["sonia"])
+    detail = {"med_name": "Losartan", "strength": "25mg"}
+    assert (
+        await sonia.call("medication/save", entry_id=me.entry_id, medication=detail)
+    )["success"]
+    await hass.async_block_till_done()
+
+    def supply(med):
+        return {
+            "supply_med": med,
+            "supply_units": 30,
+            "supply_per_dose": 1,
+            "supply_threshold": 7,
+            "supply_refill_to": 30,
+        }
+
+    msg = await sonia.call(
+        "supply/save", entry_id=me.entry_id, supply=supply("Losartan")
+    )
+    assert msg["success"], msg
+    await hass.async_block_till_done()
+    assert float(hass.states.get("number.sonia_losartan_supply").state) == 30
+    # Not being on a dose yet is normal, not a problem to repair.
+    assert not [i for (domain, i) in ir.async_get(hass).issues if domain == DOMAIN]
+    unknown = await sonia.call(
+        "supply/save", entry_id=me.entry_id, supply=supply("Lozartan")
+    )
+    assert unknown["error"]["code"] == "invalid_format"
+
+    # A dose that uses it then counts it down.
+    dose = {"time": "08:00", "meds": "Losartan"}
+    assert (await sonia.call("dose/save", entry_id=me.entry_id, dose=dose))["success"]
+    await hass.async_block_till_done()
+    await hass.services.async_call(
+        "switch",
+        "turn_on",
+        {"entity_id": "switch.sonia_8_00_am_losartan"},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+    assert float(hass.states.get("number.sonia_losartan_supply").state) == 29
+
+
+async def test_an_as_needed_medication_is_logged_when_taken_and_uses_its_supply(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    """No schedule: a few pills a month, logged only when one is taken."""
+    users, entries = await _household(hass)
+    me = entries["Sonia"]
+    sonia = await _client(hass, hass_ws_client, users["sonia"])
+
+    async def call(command, **data):
+        msg = await sonia.call(command, entry_id=me.entry_id, **data)
+        assert msg["success"], msg
+        await hass.async_block_till_done()
+        return msg["result"]
+
+    await call("medication/save", medication={"med_name": "Sumatriptan"})
+    await call(
+        "supply/save",
+        supply={
+            "supply_med": "Sumatriptan",
+            "supply_units": 5,
+            "supply_per_dose": 1,
+            "supply_threshold": 1,
+            "supply_refill_to": 5,
+        },
+    )
+    await call(
+        "dose/save",
+        dose={
+            "time": "08:00",
+            "meds": "Sumatriptan",
+            "schedule_type": "prn",
+            "amounts": {"Sumatriptan": 2},
+        },
+    )
+    entities = (await call("patient"))["entities"]
+    switch = entities["dose_switches"][0]
+    roles = entities["as_needed"][switch]
+    for role in ("log", "last_taken", "doses_today"):
+        assert hass.states.get(roles[role]) is not None, role
+    supply = "number.sonia_sumatriptan_supply"
+    assert float(hass.states.get(supply).state) == 5
+    await hass.services.async_call(
+        "button", "press", {"entity_id": roles["log"]}, blocking=True
+    )
+    await hass.async_block_till_done()
+    assert float(hass.states.get(supply).state) == 3  # two each time
+    assert hass.states.get(roles["doses_today"]).state == "1"
+
+
+async def test_a_supply_remembers_when_it_was_last_refilled(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    users, entries = await _household(hass)
+    me = entries["Sonia"]
+    sonia = await _client(hass, hass_ws_client, users["sonia"])
+    for command, data in (
+        ("medication/save", {"medication": {"med_name": "Losartan"}}),
+        (
+            "supply/save",
+            {
+                "supply": {
+                    "supply_med": "Losartan",
+                    "supply_units": 3,
+                    "supply_per_dose": 1,
+                    "supply_threshold": 7,
+                    "supply_refill_to": 30,
+                }
+            },
+        ),
+    ):
+        assert (await sonia.call(command, entry_id=me.entry_id, **data))["success"]
+        await hass.async_block_till_done()
+    supply = "number.sonia_losartan_supply"
+    assert hass.states.get(supply).attributes["last_refill"] is None
+    await hass.services.async_call(
+        "button", "press", {"entity_id": "button.sonia_losartan_refill"}, blocking=True
+    )
+    await hass.async_block_till_done()
+    state = hass.states.get(supply)
+    assert float(state.state) == 30
+    today = dt_util.now().date().isoformat()
+    assert state.attributes["last_refill"] == today
+    assert await hass.config_entries.async_reload(me.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get(supply).attributes["last_refill"] == today

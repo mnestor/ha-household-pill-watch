@@ -48,9 +48,7 @@ async def test_saving_the_only_patient_never_drops_the_panel(
     assert await async_setup_component(hass, "http", {})
     assert await async_setup_component(hass, "frontend", {})
     entry = await _entry(hass, "Mike")
-    with patch(
-        "homeassistant.components.frontend.async_remove_panel"
-    ) as remove_panel:
+    with patch("homeassistant.components.frontend.async_remove_panel") as remove_panel:
         hass.config_entries.async_update_entry(
             entry, options={**entry.options, "nag_interval": 15}
         )

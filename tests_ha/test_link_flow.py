@@ -122,7 +122,6 @@ async def test_options_link_can_unlink(hass: HomeAssistant) -> None:
     assert CONF_PHONE_DEVICE not in entry.options
 
 
-
 async def test_configure_is_only_person_and_phone(hass: HomeAssistant) -> None:
     """Everything else, admin setup included, is managed in the panel."""
     entry = MockConfigEntry(

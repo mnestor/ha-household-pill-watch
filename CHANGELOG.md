@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.0
+
+- A supply belongs to a medication, and doses use it up. Any medication on the list can have its supply tracked, whether or not a dose uses it yet; only a name that is not on the list is refused. A tracked medication on no dose is no longer reported in Repairs.
+- As-needed medications (no schedule, logged when taken) have their own card on Today: "Log a dose", how many today and when the last one was. Logging asks first and says how many are on hand, because it cannot be undone. A logged dose uses the amount set for each medication. As-needed entries are no longer counted with today's due and upcoming doses.
+- Supplies record the date of the last refill (`last_refill` on the supply), shown on the Supplies tab with the estimated run-out date.
+- Today offers "Set up a dose" when none exist.
+- Fixed: after an update, a browser tab that was already open logged "the name household-pill-watch-panel has already been used" and silently kept the old panel. The open tab now keeps working and shows "Pill Watch was updated. Refresh this page to use the new version."
+
 ## 0.11.0
 
 - Medication groups: a named set of medications ("Morning pills") with how many of each. A dose uses a group by name, so one tap marks them all, the reminder shows the group's name, and changing what is in the group keeps the dose, its entities and its history. A group's medications appear on the Medications list and can have supplies tracked. Managed on the Medications tab (`group/save`, `group/remove`; a group still used by a dose cannot be deleted).
