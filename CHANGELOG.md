@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.9.0
+
+From a UX audit of the panel, notifications and Configure dialog.
+
+- Fixed: editing a dose in the panel reset its units and "ask for amount"; editing a supply reset its cost and refills left. A field a form does not send now keeps its saved value, and the panel forms carry those fields.
+- A skipped dose can be un-skipped: Undo on the Today tab, and a new `unskip_today` service.
+- Every tap in the panel (Taken, Skip, Undo, Refill, Skip next, Alert to) is confirmed with a toast, and a failure is shown instead of swallowed. Errors appear on every tab; a failed load says so and offers a retry instead of claiming there are no patients.
+- Refill asks first, with the count before and after.
+- Notifications: alerts sent to someone else (a pet's caretakers, a notify group) name the patient; "Missed" has Took it late and Skip buttons; repeat reminders say how overdue the dose is and when reminders stop.
+- "Remind me here" confirms the saved spot (or says the phone has no location). Saved trip spots are listed on the Alerts tab and can be removed. New websocket commands `place/add` and `place/remove`.
+- The Configure dialog now holds only admin setup (Person and phone; patient type, notify target and optional features). Doses, supplies, medications, alerts and pet care are managed in the panel only.
+- Dropdowns in the panel have accessible names.
+
 ## 0.1.0 (Household Pill Watch)
 
 Independent project, started from magikh0e/ha-medication-reminder v0.48.1 (MIT).

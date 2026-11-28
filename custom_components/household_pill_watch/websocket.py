@@ -20,7 +20,9 @@ from homeassistant.util import dt as dt_util
 
 from .access import can_manage, manageable_entry_ids
 from .const import (
+    CONF_ASK_UNITS,
     CONF_CARETAKERS,
+    CONF_DOSE_UNITS,
     CONF_DOSES,
     CONF_MED_NAME,
     CONF_MEDICATIONS,
@@ -32,14 +34,18 @@ from .const import (
     CONF_PERSON,
     CONF_PHONE_DEVICE,
     CONF_RESET_TIME,
+    CONF_SCHEDULE_TYPE,
     CONF_SUPPLIES,
+    CONF_SUPPLY_COST,
     CONF_SUPPLY_MED,
+    CONF_SUPPLY_REFILLS,
     CONF_TIME_FORMAT,
     DEFAULT_NAG_INTERVAL,
     DEFAULT_NAG_MINUTES,
     DEFAULT_RESET_TIME,
     DEFAULT_TIME_FORMAT,
     DOMAIN,
+    SCHEDULE_RELATIVE,
     split_medications,
 )
 from .edit_logic import (
@@ -47,6 +53,7 @@ from .edit_logic import (
     dose_from_input,
     dose_key,
     dose_key_exists,
+    keep_unsent,
     medication_record,
     supply_record,
 )
@@ -58,6 +65,7 @@ from .entity_cleanup import (
 from .settings import apply_settings, current_settings
 
 ERR_DUPLICATE = "duplicate"
+ERR_NO_LOCATION = "no_location"
 _ENTRY = {vol.Required("entry_id"): str}
 _HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$")
 
@@ -86,6 +94,8 @@ def async_register(hass: HomeAssistant) -> None:
         ws_reminder_save,
         ws_get_settings,
         ws_update_settings,
+        ws_place_add,
+        ws_place_remove,
     ):
         websocket_api.async_register_command(hass, handler)
 
@@ -258,6 +268,9 @@ def ws_dose_save(hass, connection, msg) -> None:
         doses.append(dose)
     else:
         old = doses[index]
+        keep_unsent(dose, raw, old, (CONF_DOSE_UNITS, CONF_ASK_UNITS))
+        if dose.get(CONF_SCHEDULE_TYPE) == SCHEDULE_RELATIVE:
+            dose[CONF_ASK_UNITS] = False  # a chain's legs share one amount
         if dose_key(old) != dose_key(dose):
             prune_dose_entities(hass, entry, old)
         else:
@@ -318,11 +331,10 @@ def ws_supply_save(hass, connection, msg) -> None:
     except (KeyError, TypeError, ValueError) as err:
         _invalid(connection, msg, f"supply: missing or invalid {err}")
         return
-    supplies = [
-        s
-        for s in entry.options.get(CONF_SUPPLIES) or []
-        if s.get(CONF_SUPPLY_MED) != med
-    ]
+    saved = list(entry.options.get(CONF_SUPPLIES) or [])
+    old = next((s for s in saved if s.get(CONF_SUPPLY_MED) == med), None)
+    keep_unsent(record, raw, old, (CONF_SUPPLY_COST, CONF_SUPPLY_REFILLS))
+    supplies = [s for s in saved if s.get(CONF_SUPPLY_MED) != med]
     supplies.append(record)
     _save(hass, entry, {**entry.options, CONF_SUPPLIES: supplies})
     connection.send_result(msg["id"], {"supplies": supplies})
@@ -455,3 +467,51 @@ def ws_update_settings(hass, connection, msg) -> None:
         return
     _save(hass, entry, options)
     connection.send_result(msg["id"], current_settings(options))
+
+
+# --- temporary alert places ("Remind me here") -------------------------------------------
+
+
+def _alerts_for(hass: HomeAssistant, entry: ConfigEntry):
+    from .alerts import DATA_ALERTS
+
+    return hass.data.get(DATA_ALERTS, {}).get(entry.entry_id)
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/place/add", **_ENTRY}
+)
+@callback
+def ws_place_add(hass, connection, msg) -> None:
+    """Save the phone's current position as a temporary alert place."""
+    if (entry := _entry_for(hass, connection, msg)) is None:
+        return
+    alerts = _alerts_for(hass, entry)
+    place = alerts.add_place_here() if alerts is not None else None
+    if place is None:
+        connection.send_error(
+            msg["id"],
+            ERR_NO_LOCATION,
+            "The phone has not reported a location, so this spot was not saved",
+        )
+        return
+    connection.send_result(msg["id"], {"place": place, "places": alerts.places})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/place/remove",
+        **_ENTRY,
+        vol.Required("index"): int,
+    }
+)
+@callback
+def ws_place_remove(hass, connection, msg) -> None:
+    """Forget one temporary alert place."""
+    if (entry := _entry_for(hass, connection, msg)) is None:
+        return
+    alerts = _alerts_for(hass, entry)
+    if alerts is None or not alerts.remove_place(msg["index"]):
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "No such place")
+        return
+    connection.send_result(msg["id"], {"places": alerts.places})

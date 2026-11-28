@@ -126,6 +126,22 @@ def dose_from_input(user_input: dict[str, Any], today: date) -> dict[str, Any]:
     return dose
 
 
+def keep_unsent(
+    record: dict[str, Any],
+    user_input: dict[str, Any],
+    old: dict[str, Any] | None,
+    keys: tuple[str, ...],
+) -> dict[str, Any]:
+    """On an edit, a field the form did not send keeps its saved value instead
+    of falling back to the default (a shorter form must not wipe settings)."""
+    if old is None:
+        return record
+    for key in keys:
+        if key not in user_input and key in old:
+            record[key] = old[key]
+    return record
+
+
 def end_before_start(user_input: dict[str, Any]) -> bool:
     """True if an end date is set and falls before the start date."""
     anchor = user_input.get(CONF_ANCHOR_DATE)

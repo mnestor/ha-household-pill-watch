@@ -477,9 +477,10 @@ class PatientAlerts:
         phone = self._message(kind, dose, zone)
         reg_entry = er.async_get(self.hass).async_get(dose.entity_id)
         actions: list[dict[str, Any]] = []
-        if kind in (Kind.NAG, Kind.NOTICE, Kind.TRAVEL):
+        if kind in (Kind.NAG, Kind.NOTICE, Kind.TRAVEL, Kind.MISSED):
+            label = "Took it late" if kind is Kind.MISSED else "Taken"
             actions.append(
-                {"entity_id": dose.entity_id, "label": "Taken", "icon": "checkmark"}
+                {"entity_id": dose.entity_id, "label": label, "icon": "checkmark"}
             )
             if reg_entry is not None:
                 base = str(reg_entry.unique_id).removeprefix(f"{self.entry.entry_id}_")
@@ -518,6 +519,9 @@ class PatientAlerts:
             return {"message": "clear_notification", "data": {"tag": tag}}
         attrs = dose.attributes
         meds = attrs.get("medications") or "Your pills"
+        # Anyone alerted for somebody else (a pet's caretakers, a notify group)
+        # needs to see whose dose it is; a linked person alerts only themselves.
+        who = meds if self.person else f"{self.patient}: {meds}"
         when = _parse(attrs.get("scheduled_at"))
         fmt = "%H:%M" if attrs.get("time_format") == "24h" else "%-I:%M %p"
         clock = when.strftime(fmt) if when else str(attrs.get("dose_time", ""))
@@ -536,7 +540,11 @@ class PatientAlerts:
                 data.update({"ttl": 0, "priority": "high", "channel": "alarm_stream"})
             else:
                 data["push"] = {"interruption-level": "time-sensitive"}
-            return {"title": f"💊 {meds}", "message": f"Due at {clock}.", "data": data}
+            return {
+                "title": f"💊 {who}",
+                "message": self._nag_text(clock, when, attrs, fmt),
+                "data": data,
+            }
         if kind is Kind.TRAVEL and self.caretakers:
             eid = self.entry.entry_id
             data["actions"] = [
@@ -546,7 +554,7 @@ class PatientAlerts:
             ]
             data["push"] = {"interruption-level": "time-sensitive"}
             return {
-                "title": f"💊 {self.patient}: {meds}",
+                "title": f"💊 {who}",
                 "message": (
                     f"Due at {clock}. Everyone is away: is {self.patient} with "
                     "you, or boarded?"
@@ -564,7 +572,7 @@ class PatientAlerts:
             ]
             data["push"] = {"interruption-level": "time-sensitive"}
             return {
-                "title": f"💊 {meds}",
+                "title": f"💊 {who}",
                 "message": (
                     f"Due at {clock}. You're {miles:.0f} mi from "
                     f"{self.last_zone_name()}. Travelling? Tap Remind me here "
@@ -577,16 +585,32 @@ class PatientAlerts:
             data["push"] = {"interruption-level": "active"}
             where = zone or "home"
             return {
-                "title": f"💊 {meds}",
+                "title": f"💊 {who}",
                 "message": f"Due at {clock}. I'll remind you when you're back at {where}.",
                 "data": data,
             }
         data["push"] = {"interruption-level": "time-sensitive"}
+        data["actions"] = [{**actions[0], "title": "Took it late"}, actions[1]]
         return {
-            "title": f"Missed: {meds}",
+            "title": f"Missed: {who}",
             "message": f"Was due at {clock}.",
             "data": data,
         }
+
+    @staticmethod
+    def _nag_text(clock: str, when: datetime | None, attrs: Any, fmt: str) -> str:
+        """The first nag says when it was due; repeats say how overdue it is
+        and when the reminders stop, so the tenth is not a copy of the first."""
+        late = int((dt_util.now() - when).total_seconds() // 60) if when else 0
+        if late < 5:
+            return f"Due at {clock}."
+        hours, minutes = divmod(late, 60)
+        overdue = f"{hours} h {minutes} min" if hours else f"{minutes} min"
+        text = f"{overdue} overdue (due {clock})."
+        deadline = _parse(attrs.get("deadline_at"))
+        if deadline is not None:
+            text += f" Reminding until {deadline.strftime(fmt)}."
+        return text
 
     # --- notification actions -------------------------------------------------------
 
@@ -594,7 +618,23 @@ class PatientAlerts:
     def _on_action(self, event: Event) -> None:
         action = str(event.data.get("action") or "")
         if action == f"{ACTION_HERE}{self.entry.entry_id}":
-            self.add_place_here()
+            if self.add_place_here() is None and self.notify:
+                # The nag that follows a saved spot is the confirmation; a
+                # spot that could not be saved must not fail silently.
+                self.hass.async_create_task(
+                    self.hass.services.async_call(
+                        "notify",
+                        self.notify,
+                        {
+                            "title": "Couldn't save this spot",
+                            "message": (
+                                "Your phone hasn't reported a location to Home "
+                                "Assistant yet. Open the app and try again."
+                            ),
+                            "data": {"tag": f"hpw_here_{self.entry.entry_id}"},
+                        },
+                    )
+                )
             return
         for prefix, option in (
             (ACTION_PETS_WITH_US, WHEREABOUTS_TRAVELLING),
@@ -631,20 +671,33 @@ class PatientAlerts:
                 return
 
     @callback
-    def add_place_here(self) -> None:
-        """Save the phone's current position as a temporary alert place."""
+    def add_place_here(self) -> dict[str, Any] | None:
+        """Save the phone's current position as a temporary alert place.
+        Returns the place, or None when the phone has no known location."""
         lat, lon = self._phone_coords()
         if lat is None or lon is None:
-            return
-        self.places.append(
-            {
-                "name": f"Trip spot {len(self.places) + 1}",
-                "latitude": float(lat),
-                "longitude": float(lon),
-                "radius": DEFAULT_PLACE_RADIUS_M,
-                "added": dt_util.now().isoformat(timespec="seconds"),
-            }
-        )
+            return None
+        place = {
+            "name": f"Trip spot {len(self.places) + 1}",
+            "latitude": float(lat),
+            "longitude": float(lon),
+            "radius": DEFAULT_PLACE_RADIUS_M,
+            "added": dt_util.now().isoformat(timespec="seconds"),
+        }
+        self.places.append(place)
+        self._places_changed()
+        return place
+
+    @callback
+    def remove_place(self, index: int) -> bool:
+        """Forget one temporary alert place; False if there is no such place."""
+        if not 0 <= index < len(self.places):
+            return False
+        self.places = [p for i, p in enumerate(self.places) if i != index]
+        self._places_changed()
+        return True
+
+    def _places_changed(self) -> None:
         self._save_places()
         self._on_person_change()
         if self.sensor is not None and self.sensor.hass is not None:

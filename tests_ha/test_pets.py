@@ -244,26 +244,12 @@ async def test_everyone_far_away_prompts_pets_with_us_or_boarded(
     assert hass.states.get(SELECT).state == "boarded"
 
 
-async def test_pet_care_options_step(hass: HomeAssistant) -> None:
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        data={"patient": "Whiskers"},
-        options={"doses": [], "notify": "x", "patient_type": "cat"},
-    )
-    entry.add_to_hass(hass)
-    hass.states.async_set("person.mike", "home", {})
-    hass.states.async_set("person.sonia", "home", {})
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"next_step_id": "pet_care"}
-    )
-    assert result["step_id"] == "pet_care"
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        {
-            CONF_CARETAKERS: ["person.mike", "person.sonia"],
-            CONF_TRAVELS_WITH: "person.mike",
-        },
-    )
-    assert entry.options[CONF_CARETAKERS] == ["person.mike", "person.sonia"]
-    assert entry.options[CONF_TRAVELS_WITH] == "person.mike"
+
+async def test_pet_alerts_name_the_pet(hass: HomeAssistant, freezer) -> None:
+    sonia = async_mock_service(hass, "notify", "mobile_app_sonia_iphone")
+    async_mock_service(hass, "notify", "mobile_app_mike_iphone")
+    await _setup(hass, freezer)
+    _people(hass, [], ["zone.home"])
+    await hass.async_block_till_done()
+    await _tick(hass, freezer, "2026-11-28 08:00:30-05:00")
+    assert sonia[0].data["title"].startswith("💊 Whiskers: ")

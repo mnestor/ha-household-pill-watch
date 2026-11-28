@@ -23,6 +23,8 @@ TIERS = {
     "medication/remove": "manage",
     "reminder/save": "manage",
     "settings/update": "manage",
+    "place/add": "manage",
+    "place/remove": "manage",
 }
 PAYLOADS = {
     "dose/save": {"dose": {"time": "08:00", "meds": "X"}},
@@ -33,6 +35,7 @@ PAYLOADS = {
     "medication/remove": {"name": "X"},
     "reminder/save": {"reminder": {}},
     "settings/update": {"settings": {}},
+    "place/remove": {"index": 0},
 }
 
 

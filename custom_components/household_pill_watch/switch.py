@@ -79,6 +79,7 @@ from .const import (
     SCHEDULE_WEEKDAYS,
     SERVICE_MARK_GIVEN,
     SERVICE_SKIP_TODAY,
+    SERVICE_UNSKIP_TODAY,
     SERVICE_SNOOZE,
     clamp_snooze_minutes,
     expand_doses,
@@ -210,6 +211,13 @@ async def async_setup_entry(
         SERVICE_SKIP_TODAY,
         {},
         "async_skip_today",
+    )
+    # unskip_today service: undo a skip made by mistake, so the dose is due
+    # (and reminded) again.
+    platform.async_register_entity_service(
+        SERVICE_UNSKIP_TODAY,
+        {},
+        "async_unskip_today",
     )
     # snooze service: "remind me later". Defers this dose's reminder (and its
     # missed-dose escalation) by `minutes`, without marking it given or skipped.
@@ -445,7 +453,8 @@ class MedicationDoseSwitch(SwitchEntity, RestoreEntity):
         )
 
     async def async_unskip_today(self) -> None:
-        """Fork: undo a skip (Skip-next cancelled before the dose was due)."""
+        """Fork: undo a skip (a mistaken Skip, or Skip-next cancelled before
+        the dose was due)."""
         if not self._skipped_today:
             return
         self._skipped_today = False

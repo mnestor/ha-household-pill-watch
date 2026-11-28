@@ -84,6 +84,12 @@ export function doseFormToPayload(form: any): any {
     if (Array.isArray(value) && !value.length) continue;
     out[key] = key === "month_days" ? value.map((d: any) => Number(d)) : value;
   }
+  // Amount settings: sent whenever the form holds them (the server keeps the
+  // saved value for anything a form leaves out).
+  if (form.dose_units !== undefined && form.dose_units !== null && form.dose_units !== "") {
+    out.dose_units = Number(form.dose_units);
+  }
+  if (form.ask_units !== undefined) out.ask_units = Boolean(form.ask_units);
   return out;
 }
 
@@ -102,6 +108,9 @@ export function supplyFormToPayload(form: any): any {
   for (const key of SUPPLY_NUMBERS) out[key] = Number(form[key] ?? 0);
   out.supply_unit = String(form.supply_unit || "").trim();
   out.supply_refill_add = Boolean(form.supply_refill_add);
+  for (const key of ["supply_cost", "supply_refills"]) {
+    if (form[key] !== undefined && form[key] !== null && form[key] !== "") out[key] = Number(form[key]);
+  }
   return out;
 }
 

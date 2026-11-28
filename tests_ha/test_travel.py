@@ -159,3 +159,47 @@ async def test_saved_place_survives_reload_and_counts_as_arrival(
     await hass.async_block_till_done()
     assert len(sent) == count + 1
     assert sent[-1].data["data"]["push"]["sound"]["critical"] == 1
+
+
+async def test_place_add_and_remove_over_websocket(
+    hass: HomeAssistant, freezer, hass_ws_client
+) -> None:
+    ws = await hass_ws_client(hass)  # before the clock is frozen: the token is dated
+    entry = await _setup(hass, freezer)
+    _where(hass, SANTA_FE, [])
+    await hass.async_block_till_done()
+    await ws.send_json(
+        {"id": 1, "type": f"{DOMAIN}/place/add", "entry_id": entry.entry_id}
+    )
+    msg = await ws.receive_json()
+    assert msg["success"], msg
+    assert msg["result"]["place"]["name"] == "Trip spot 1"
+    assert len(hass.states.get("sensor.mike_alerts").attributes["places"]) == 1
+    await ws.send_json(
+        {
+            "id": 2,
+            "type": f"{DOMAIN}/place/remove",
+            "entry_id": entry.entry_id,
+            "index": 0,
+        }
+    )
+    msg = await ws.receive_json()
+    assert msg["success"], msg
+    attrs = hass.states.get("sensor.mike_alerts").attributes
+    assert attrs["places"] == []
+    assert attrs["in_zone"] is False
+
+
+async def test_remind_me_here_without_a_location_tells_the_phone(
+    hass: HomeAssistant, freezer
+) -> None:
+    sent = async_mock_service(hass, "notify", "mobile_app_mike_iphone")
+    entry = await _setup(hass, freezer)
+    hass.states.async_set("device_tracker.mike_iphone", "not_home", {})
+    await hass.async_block_till_done()
+    hass.bus.async_fire(
+        "mobile_app_notification_action", {"action": f"HPW_HERE:{entry.entry_id}"}
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.mike_alerts").attributes["places"] == []
+    assert "location" in sent[-1].data["message"]

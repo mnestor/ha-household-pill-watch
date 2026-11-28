@@ -169,37 +169,6 @@ async def test_remind_me_here_button(hass: HomeAssistant, freezer) -> None:
     assert len(hass.states.get("sensor.mike_alerts").attributes["places"]) == 1
 
 
-async def test_alerts_step_offers_watch_only_with_wrist_assistant(
-    hass: HomeAssistant,
-) -> None:
-    entry = MockConfigEntry(
-        domain=DOMAIN, data={"patient": "Mike"}, options={"doses": [], "notify": "x"}
-    )
-    entry.add_to_hass(hass)
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"next_step_id": "alerts"}
-    )
-    assert CONF_WATCH_DEVICE not in {str(k) for k in result["data_schema"].schema}
-
-    watch = _watch(hass)
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"next_step_id": "alerts"}
-    )
-    assert CONF_WATCH_DEVICE in {str(k) for k in result["data_schema"].schema}
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        {
-            "alert_zones": ["zone.home"],
-            "delivery": "shadow",
-            "critical": True,
-            "travel_miles": 75,
-            CONF_WATCH_DEVICE: watch,
-        },
-    )
-    assert entry.options[CONF_WATCH_DEVICE] == watch
-
 
 async def test_phone_select_lists_person_phones_and_switches(
     hass: HomeAssistant, freezer

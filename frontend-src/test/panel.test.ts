@@ -201,4 +201,151 @@ describe("Pill Watch panel", () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(sent.at(-1)).to.deep.include({ type: `${API}/patient`, entry_id: "e-sonia" });
   });
+
+  // --- failures are visible and recoverable ---------------------------------------
+
+  it("says the load failed, instead of claiming there are no patients, and can retry", async () => {
+    let fail = true;
+    const { el } = await mount({ [`${API}/patients`]: () => (fail ? new Error("offline") : [PATIENT]) });
+    expect(text(el)).to.contain("Couldn't load Pill Watch");
+    expect(text(el)).not.to.contain("No patients you can manage yet");
+    fail = false;
+    el.shadowRoot.querySelector("[data-action='retry']").click();
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+    expect(text(el)).to.contain("Sonia");
+  });
+
+  it("shows why a patient could not be opened", async () => {
+    const { el } = await mount({ [`${API}/patients`]: [PATIENT], [`${API}/patient`]: () => new Error("gone") });
+    await el.openPatient("e-sonia");
+    await el.updateComplete;
+    expect(el.shadowRoot.querySelector("[role='alert']").textContent).to.contain("gone");
+  });
+
+  it("shows the error when a delete is rejected", async () => {
+    const confirm = window.confirm;
+    window.confirm = () => true;
+    try {
+      const { el } = await mount({
+        [`${API}/patients`]: [PATIENT], [`${API}/patient`]: DETAIL,
+        [`${API}/dose/remove`]: () => new Error("No such dose"),
+      });
+      await el.openPatient("e-sonia");
+      el.tab = "schedule";
+      await el.deleteDose(0);
+      await el.updateComplete;
+      expect(el.shadowRoot.querySelector("[role='alert']").textContent).to.contain("No such dose");
+    } finally {
+      window.confirm = confirm;
+    }
+  });
+
+  it("shows the error when marking a dose fails", async () => {
+    const { el, hass } = await mount({ [`${API}/patients`]: [PATIENT], [`${API}/patient`]: DETAIL });
+    hass.callService = async () => { throw { message: "Entity unavailable" }; };
+    await el.openPatient("e-sonia");
+    await el.updateComplete;
+    el.shadowRoot.querySelector("[data-action='taken']").click();
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+    expect(el.shadowRoot.querySelector("[role='alert']").textContent).to.contain("Entity unavailable");
+  });
+
+  // --- every dose action can be undone ---------------------------------------------
+
+  it("lets a skipped dose be un-skipped", async () => {
+    const states = sonaStates();
+    states["switch.sonia_8_00_am_vitamin_d"].attributes.skipped_today = true;
+    const { el, services } = await mount({ [`${API}/patients`]: [PATIENT], [`${API}/patient`]: DETAIL }, states);
+    await el.openPatient("e-sonia");
+    await el.updateComplete;
+    el.shadowRoot.querySelector("[data-action='unskip']").click();
+    expect(services.at(-1)).to.deep.equal([API, "unskip_today", { entity_id: "switch.sonia_8_00_am_vitamin_d" }]);
+  });
+
+  it("asks before a refill, with the numbers, and does nothing when declined", async () => {
+    const confirm = window.confirm;
+    let asked = "";
+    window.confirm = (q?: string) => { asked = q || ""; return false; };
+    try {
+      const { el, services } = await mount({ [`${API}/patients`]: [PATIENT], [`${API}/patient`]: DETAIL });
+      await el.openPatient("e-sonia");
+      el.tab = "supplies";
+      await el.updateComplete;
+      el.shadowRoot.querySelector("[data-action='refill']").click();
+      expect(asked).to.contain("Vitamin D");
+      expect(asked).to.contain("42");
+      expect(asked).to.contain("60");
+      expect(services.length).to.equal(0);
+    } finally {
+      window.confirm = confirm;
+    }
+  });
+
+  // --- trip spots ---------------------------------------------------------------------
+
+  it("saves a trip spot and says which one", async () => {
+    const toasts: string[] = [];
+    const { el, sent } = await mount({
+      [`${API}/patients`]: [PATIENT], [`${API}/patient`]: DETAIL,
+      [`${API}/place/add`]: { place: { name: "Trip spot 1" }, places: [] },
+    });
+    el.addEventListener("hass-notification", (ev: any) => toasts.push(ev.detail.message));
+    await el.openPatient("e-sonia");
+    await el.updateComplete;
+    el.shadowRoot.querySelector("[data-action='remind-here']").click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sent.at(-1)).to.deep.include({ type: `${API}/place/add`, entry_id: "e-sonia" });
+    expect(toasts.at(-1)).to.contain("Trip spot 1");
+  });
+
+  it("lists saved trip spots on Alerts and removes one", async () => {
+    const states = sonaStates();
+    states["sensor.sonia_alerts"].attributes.places = [{ name: "Trip spot 1", added: "2026-11-27T19:00:00-07:00" }];
+    const { el, sent } = await mount({
+      [`${API}/patients`]: [PATIENT], [`${API}/patient`]: DETAIL,
+      [`${API}/place/remove`]: { places: [] },
+    }, states);
+    await el.openPatient("e-sonia");
+    el.tab = "alerts";
+    await el.updateComplete;
+    expect(text(el)).to.contain("Trip spot 1");
+    const confirm = window.confirm;
+    window.confirm = () => true;
+    el.shadowRoot.querySelector("[data-action='remove-place']").click();
+    window.confirm = confirm;
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sent.at(-1)).to.deep.include({ type: `${API}/place/remove`, entry_id: "e-sonia", index: 0 });
+  });
+
+  // --- forms carry every saved field ---------------------------------------------------
+
+  it("names its dropdowns for screen readers", async () => {
+    const { el } = await mount({ [`${API}/patients`]: [PATIENT], [`${API}/patient`]: DETAIL });
+    await el.openPatient("e-sonia");
+    await el.updateComplete;
+    const select = el.shadowRoot.querySelector("select");
+    expect(select.getAttribute("aria-label")).to.equal("Alert to");
+  });
+
+  it("edits a dose's amount settings and a supply's cost and refills", async () => {
+    let dose: any, supply: any;
+    const { el } = await mount({
+      [`${API}/patients`]: [PATIENT],
+      [`${API}/patient`]: { ...DETAIL,
+        doses: [{ ...DETAIL.doses[0], dose_units: 2, ask_units: true }],
+        supplies: [{ ...DETAIL.supplies[0], supply_cost: 0.25, supply_refills: 3 }] },
+      [`${API}/dose/save`]: (m: any) => { dose = m.dose; return {}; },
+      [`${API}/supply/save`]: (m: any) => { supply = m.supply; return {}; },
+    });
+    await el.openPatient("e-sonia");
+    el.editDose(0);
+    expect(el.doseSchema().map((f: any) => f.name)).to.include.members(["dose_units", "ask_units"]);
+    await el.saveDose();
+    expect(dose).to.deep.include({ dose_units: 2, ask_units: true });
+    el.editSupply("Vitamin D");
+    await el.saveSupply();
+    expect(supply).to.deep.include({ supply_cost: 0.25, supply_refills: 3 });
+  });
 });

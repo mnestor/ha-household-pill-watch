@@ -170,3 +170,54 @@ async def test_missed_after_deadline(hass: HomeAssistant, freezer) -> None:
     await _tick(hass, freezer, "2026-11-28 20:00:30-05:00")
     await _tick(hass, freezer, "2026-11-29 00:00:30-05:00")
     assert any("Missed" in c.data["title"] for c in sent)
+
+
+async def test_repeat_nag_says_how_overdue_and_until_when(
+    hass: HomeAssistant, freezer
+) -> None:
+    sent = async_mock_service(hass, "notify", "mobile_app_mike_iphone")
+    await _setup(hass, freezer, "live")
+    await _tick(hass, freezer, "2026-11-28 20:00:30-05:00")
+    assert sent[0].data["message"] == "Due at 8:00 PM."
+    await _tick(hass, freezer, "2026-11-28 20:40:30-05:00")
+    assert sent[-1].data["message"] == (
+        "40 min overdue (due 8:00 PM). Reminding until 12:00 AM."
+    )
+    await _tick(hass, freezer, "2026-11-28 21:20:30-05:00")
+    assert sent[-1].data["message"].startswith("1 h 20 min overdue")
+
+
+async def test_missed_notification_can_be_answered(
+    hass: HomeAssistant, freezer
+) -> None:
+    sent = async_mock_service(hass, "notify", "mobile_app_mike_iphone")
+    await _setup(hass, freezer, "live")
+    await _tick(hass, freezer, "2026-11-28 20:00:30-05:00")
+    await _tick(hass, freezer, "2026-11-29 00:00:30-05:00")
+    missed = next(c for c in sent if "Missed" in c.data["title"])
+    actions = {a["title"]: a["action"] for a in missed.data["data"]["actions"]}
+    assert actions == {
+        "Took it late": f"HPW_TAKEN:{SWITCH}",
+        "Skip": f"HPW_SKIP:{SWITCH}",
+    }
+    hass.bus.async_fire(
+        "mobile_app_notification_action", {"action": f"HPW_TAKEN:{SWITCH}"}
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get(SWITCH).state == "on"
+
+
+async def test_unskip_today_service_undoes_a_skip(hass: HomeAssistant, freezer) -> None:
+    await _setup(hass, freezer, "shadow")
+    await _tick(hass, freezer, "2026-11-28 20:00:30-05:00")
+    await hass.services.async_call(
+        DOMAIN, "skip_today", {"entity_id": SWITCH}, blocking=True
+    )
+    assert hass.states.get(SWITCH).attributes["skipped_today"] is True
+    await hass.services.async_call(
+        DOMAIN, "unskip_today", {"entity_id": SWITCH}, blocking=True
+    )
+    await hass.async_block_till_done()
+    state = hass.states.get(SWITCH)
+    assert state.attributes["skipped_today"] is False
+    assert state.state == "off"

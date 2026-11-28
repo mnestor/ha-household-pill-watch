@@ -20,6 +20,7 @@ import voluptuous as vol
 from homeassistant.components.button import ButtonEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import (
     config_validation as cv,
     entity_platform,
@@ -348,5 +349,7 @@ class RemindMeHereButton(ButtonEntity):
         from .alerts import DATA_ALERTS
 
         alerts = self.hass.data.get(DATA_ALERTS, {}).get(self._entry_id)
-        if alerts is not None:
-            alerts.add_place_here()
+        if alerts is not None and alerts.add_place_here() is None:
+            raise HomeAssistantError(
+                "The phone has not reported a location, so this spot was not saved"
+            )

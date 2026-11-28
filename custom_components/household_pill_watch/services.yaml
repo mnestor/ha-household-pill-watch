@@ -57,6 +57,16 @@ skip_today:
       integration: household_pill_watch
       domain: switch
 
+unskip_today:
+  name: Undo skip for today
+  description: >-
+    Undo a skip made by mistake. The dose goes back to not given, so it is due
+    again and its reminders resume. Does nothing if the dose was not skipped.
+  target:
+    entity:
+      integration: household_pill_watch
+      domain: switch
+
 snooze:
   name: Snooze (remind me later)
   description: >-

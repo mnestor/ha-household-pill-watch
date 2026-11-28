@@ -20,6 +20,7 @@ EVENT_SUPPLY_REFILL = f"{DOMAIN}_supply_refill"
 # Services.
 SERVICE_MARK_GIVEN = "mark_given"  # mark a dose given, optionally at a set time
 SERVICE_LOG_DOSE = "log_dose"  # log an as-needed (PRN) dose, optionally at a set time
+SERVICE_UNSKIP_TODAY = "unskip_today"  # undo a skip made by mistake
 SERVICE_SKIP_TODAY = "skip_today"  # skip a dose for the day (not taken, no decrement)
 SERVICE_SNOOZE = "snooze"  # defer a dose's reminder for a delay ("remind me later")
 

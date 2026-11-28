@@ -128,32 +128,17 @@ async def test_options_link_can_unlink(hass: HomeAssistant) -> None:
     assert CONF_PHONE_DEVICE not in entry.options
 
 
-async def test_options_alerts_step_saves_zones_delivery_critical(
-    hass: HomeAssistant,
-) -> None:
-    hass.states.async_set("zone.home", "0", {"friendly_name": "Home"})
-    hass.states.async_set("zone.ocean_tower", "0", {"friendly_name": "Ocean Tower"})
+
+async def test_configure_only_offers_admin_setup(hass: HomeAssistant) -> None:
+    """Doses, supplies, medications, alerts and pet care live in the panel; the
+    Configure dialog keeps what only an admin sets up."""
     entry = MockConfigEntry(
         domain=DOMAIN, data={"patient": "Mike"}, options={"doses": [], "notify": "x"}
     )
     entry.add_to_hass(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"next_step_id": "alerts"}
-    )
-    assert result["step_id"] == "alerts"
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        {
-            "alert_zones": ["zone.home", "zone.ocean_tower"],
-            "delivery": "live",
-            "critical": False,
-            "travel_miles": 120,
-        },
-    )
-    assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert entry.options["alert_zones"] == ["zone.home", "zone.ocean_tower"]
-    assert entry.options["delivery"] == "live"
-    assert entry.options["critical"] is False
-    assert entry.options["travel_miles"] == 120
-    assert entry.options["doses"] == []
+    assert result["type"] is FlowResultType.MENU
+    assert list(result["menu_options"]) == ["link", "settings"]
+    flow = hass.config_entries.options._progress[result["flow_id"]]
+    for step in ("doses", "supplies", "med_details", "alerts", "pet_care", "add_dose"):
+        assert not hasattr(flow, f"async_step_{step}")

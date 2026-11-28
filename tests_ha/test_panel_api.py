@@ -243,3 +243,82 @@ async def test_reminder_and_alert_settings_by_owner(
         "reminder/save", entry_id=me.entry_id, reminder={"nag_minutes": 1}
     )
     assert bad["error"]["code"] == "invalid_format"
+
+
+# --- fields the panel form does not send survive an edit --------------------------
+
+
+async def test_dose_edit_keeps_amount_settings_the_form_did_not_send(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    users, entries = await _household(hass)
+    me = entries["Sonia"]
+    sonia = await _client(hass, hass_ws_client, users["sonia"])
+    first = {"time": "08:00", "meds": "Insulin", "dose_units": 2.5, "ask_units": True}
+    assert (await sonia.call("dose/save", entry_id=me.entry_id, dose=first))["success"]
+    await hass.async_block_till_done()
+    msg = await sonia.call(
+        "dose/save",
+        entry_id=me.entry_id,
+        index=0,
+        dose={"time": "09:00", "meds": "Insulin"},
+    )
+    assert msg["success"], msg
+    await hass.async_block_till_done()
+    dose = me.options["doses"][0]
+    assert dose["time"] == "09:00"
+    assert dose["dose_units"] == 2.5
+    assert dose["ask_units"] is True
+    # Sending them explicitly still changes them.
+    msg = await sonia.call(
+        "dose/save",
+        entry_id=me.entry_id,
+        index=0,
+        dose={"time": "09:00", "meds": "Insulin", "dose_units": 0, "ask_units": False},
+    )
+    assert msg["success"], msg
+    await hass.async_block_till_done()
+    assert me.options["doses"][0]["dose_units"] == 0
+    assert me.options["doses"][0]["ask_units"] is False
+
+
+async def test_supply_edit_keeps_cost_and_refills_the_form_did_not_send(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    users, entries = await _household(hass)
+    me = entries["Sonia"]
+    sonia = await _client(hass, hass_ws_client, users["sonia"])
+    dose = {"time": "08:00", "meds": "Vitamin D"}
+    assert (await sonia.call("dose/save", entry_id=me.entry_id, dose=dose))["success"]
+    await hass.async_block_till_done()
+    supply = {
+        "supply_med": "Vitamin D",
+        "supply_units": 60,
+        "supply_per_dose": 1,
+        "supply_threshold": 10,
+        "supply_refill_to": 60,
+    }
+    full = {**supply, "supply_cost": 0.25, "supply_refills": 3}
+    assert (await sonia.call("supply/save", entry_id=me.entry_id, supply=full))[
+        "success"
+    ]
+    await hass.async_block_till_done()
+    edited = {**supply, "supply_threshold": 14}
+    assert (await sonia.call("supply/save", entry_id=me.entry_id, supply=edited))[
+        "success"
+    ]
+    await hass.async_block_till_done()
+    record = me.options["supplies"][0]
+    assert record["supply_threshold"] == 14
+    assert record["supply_cost"] == 0.25
+    assert record["supply_refills"] == 3
+
+
+async def test_place_add_without_a_location_says_so(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    users, entries = await _household(hass)
+    sonia = await _client(hass, hass_ws_client, users["sonia"])
+    msg = await sonia.call("place/add", entry_id=entries["Sonia"].entry_id)
+    assert not msg["success"]
+    assert msg["error"]["code"] == "no_location"

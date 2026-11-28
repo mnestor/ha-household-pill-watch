@@ -48,6 +48,10 @@ const LABELS: Record<string, string> = {
   supply_refill_to: "Refill to",
   supply_unit: "Unit (tablets, ml...)",
   supply_refill_add: "Refill adds instead of setting the count",
+  supply_cost: "Cost per unit (0 = don't track)",
+  supply_refills: "Refills left on the prescription (0 = don't track)",
+  dose_units: "Units used by this dose (0 = the medication's usual amount)",
+  ask_units: "Ask for the amount each time",
   full_name: "Full name",
   strength: "Strength",
   brand: "Brand",
@@ -87,7 +91,9 @@ export class HouseholdPillWatchPanel extends LitElement {
   @state() alertsForm: any = {};
   @state() petForm: any = {};
   @state() error = "";
+  @state() loadFailed = false;
   @state() busy = false;
+  @state() acting = ""; // the entity or item a tap is being applied to
 
   private _loaded = false;
   private _timer?: number;
@@ -117,11 +123,15 @@ export class HouseholdPillWatchPanel extends LitElement {
   }
 
   async loadPatients(): Promise<void> {
+    this.loadFailed = false;
+    this.error = "";
     try {
       this.patients = await this.ws("patients");
     } catch (err: any) {
-      this.patients = [];
-      this.error = err?.message || "Could not load patients";
+      // A failed load is not "you have nobody to manage": say so, offer a retry.
+      this.patients = null;
+      this.loadFailed = true;
+      this.error = err?.message || "No reply from Home Assistant";
     }
   }
 
@@ -129,7 +139,15 @@ export class HouseholdPillWatchPanel extends LitElement {
     this.editing = null;
     this.error = "";
     this.tab = "today";
-    await this.reloadDetail(entryId);
+    this.acting = entryId;
+    try {
+      await this.reloadDetail(entryId);
+    } catch (err: any) {
+      const name = (this.patients || []).find((p) => p.entry_id === entryId)?.patient || "this patient";
+      this.error = `Couldn't open ${name}: ${err?.message || String(err)}. Tap to try again.`;
+    } finally {
+      this.acting = "";
+    }
   }
 
   private async reloadDetail(entryId = this.detail?.entry_id): Promise<void> {
@@ -160,7 +178,7 @@ export class HouseholdPillWatchPanel extends LitElement {
     this.error = "";
     try {
       await action();
-      this.toast(done);
+      if (done) this.toast(done);
       return true;
     } catch (err: any) {
       this.error = err?.message || String(err);
@@ -188,8 +206,37 @@ export class HouseholdPillWatchPanel extends LitElement {
       );
   }
 
-  private service(domain: string, service: string, entityId: string, data: any = {}): void {
-    this.hass.callService(domain, service, { entity_id: entityId, ...data });
+  /** A tap that changes something in Home Assistant: one at a time, confirmed
+   * with a toast, and a failure is shown instead of swallowed. */
+  private async act(
+    domain: string, service: string, entityId: string, done: string, data: any = {},
+  ): Promise<void> {
+    if (this.acting) return;
+    this.acting = entityId;
+    await this.run(() => this.hass.callService(domain, service, { entity_id: entityId, ...data }), done);
+    this.acting = "";
+  }
+
+  private refill(supply: any, live: any, buttonId: string): void {
+    const now = live ? Number(live.state) : Number(supply.supply_units);
+    const to = supply.supply_refill_add ? now + Number(supply.supply_refill_to) : Number(supply.supply_refill_to);
+    const unit = supply.supply_unit ? ` ${supply.supply_unit}` : "";
+    if (!window.confirm(`Refill ${supply.supply_med}? The count goes from ${now} to ${to}${unit}.`)) return;
+    this.act("button", "press", buttonId, `${supply.supply_med} refilled to ${to}${unit}`);
+  }
+
+  async remindHere(): Promise<void> {
+    let name = "";
+    await this.run(async () => {
+      const result = await this.ws("place/add", { entry_id: this.detail.entry_id });
+      name = result?.place?.name || "this spot";
+    }, "");
+    if (name) this.toast(`Saved "${name}". Alerts now reach you here.`);
+  }
+
+  async removePlace(index: number, name: string): Promise<void> {
+    if (!window.confirm(`Stop alerting at ${name}?`)) return;
+    await this.run(() => this.ws("place/remove", { entry_id: this.detail.entry_id, index }), `${name} removed`);
   }
 
   // --- editors ------------------------------------------------------------------------
@@ -227,7 +274,8 @@ export class HouseholdPillWatchPanel extends LitElement {
     const existing = (this.detail.supplies || []).find((s: any) => s.supply_med === med);
     this.form = existing
       ? { ...existing }
-      : { supply_med: "", supply_units: 30, supply_per_dose: 1, supply_threshold: 7, supply_refill_to: 30 };
+      : { supply_med: "", supply_units: 30, supply_per_dose: 1, supply_threshold: 7, supply_refill_to: 30,
+          supply_cost: 0, supply_refills: 0 };
   }
 
   async saveSupply(): Promise<void> {
@@ -318,7 +366,7 @@ export class HouseholdPillWatchPanel extends LitElement {
     return html`
       <div class="toolbar">
         ${this.detail
-          ? html`<button class="icon" @click=${this.back} title="All patients">←</button>
+          ? html`<button class="icon" @click=${this.back} title="All patients" aria-label="All patients">←</button>
               <h1>${this.detail.patient}</h1>`
           : html`<h1>Pill Watch</h1>`}
         <span class="spacer"></span>
@@ -326,18 +374,37 @@ export class HouseholdPillWatchPanel extends LitElement {
           ? html`<a class="link" href=${ADD_PATIENT}>Add a person or pet</a>`
           : nothing}
       </div>
-      <div class="content">${this.detail ? this.renderPatient() : this.renderOverview()}</div>
+      <div class="content">
+        ${this.error && !this.loadFailed && !this.errorIsInline()
+          ? html`<div class="error banner" role="alert">${this.error}</div>` : nothing}
+        ${this.detail ? this.renderPatient() : this.renderOverview()}
+      </div>
     `;
   }
 
+  /** Editors and the settings forms show the error beside their Save button. */
+  private errorIsInline(): boolean {
+    return Boolean(this.detail) && (this.editing !== null || this.tab === "alerts" || this.tab === "pet");
+  }
+
+  private inlineError() {
+    return this.error ? html`<div class="error" role="alert">${this.error}</div>` : nothing;
+  }
+
   private renderOverview() {
+    if (this.loadFailed) {
+      return html`<div class="empty" role="alert">
+        <h2>Couldn't load Pill Watch</h2>
+        <p>${this.error}</p>
+        <button data-action="retry" @click=${() => this.loadPatients()}>Try again</button>
+      </div>`;
+    }
     if (this.patients === null) return html`<div class="empty">Loading…</div>`;
     if (!this.patients.length) {
       return html`<div class="empty">
         <h2>No patients you can manage yet</h2>
         <p>Add a person or pet in <a href=${ADD_PATIENT}>Settings → Devices &amp; services</a>.
           A person you are linked to (or a pet you care for) then shows up here.</p>
-        ${this.error ? html`<p class="error">${this.error}</p>` : nothing}
       </div>`;
     }
     const now = Date.now();
@@ -352,7 +419,8 @@ export class HouseholdPillWatchPanel extends LitElement {
         const local = this.st(p.entities?.local_time);
         const next = doses.find((s: any) => doseStatus(s, now).key === "upcoming");
         const nextTime = next ? wallTime(next.attributes.scheduled_at, next.attributes.time_format) : "";
-        return html`<button class="patient-row" @click=${() => this.openPatient(p.entry_id)}>
+        return html`<button class="patient-row" ?disabled=${this.acting === p.entry_id}
+            @click=${() => this.openPatient(p.entry_id)}>
           <span class="avatar">${icons[p.patient_type] || icons.other}</span>
           <span class="who">
             <strong>${p.patient}</strong>
@@ -427,14 +495,17 @@ export class HouseholdPillWatchPanel extends LitElement {
                 <span class="meds">${s.attributes.medications}</span>
                 <span class="chip ${status.key}">${status.label}</span>
                 ${status.key === "given"
-                  ? html`<button class="flat" data-action="undo"
-                      @click=${() => this.service("switch", "turn_off", s.entity_id)}>Undo</button>`
-                  : status.key === "paused" || status.key === "skipped"
-                    ? nothing
-                    : html`<button data-action="taken"
-                          @click=${() => this.service("switch", "turn_on", s.entity_id)}>Taken</button>
-                        <button class="flat" data-action="skip"
-                          @click=${() => this.service(API, "skip_today", s.entity_id)}>Skip</button>`}
+                  ? html`<button class="flat" data-action="undo" ?disabled=${this.acting === s.entity_id}
+                      @click=${() => this.act("switch", "turn_off", s.entity_id, "Marked not taken")}>Undo</button>`
+                  : status.key === "skipped"
+                    ? html`<button class="flat" data-action="unskip" ?disabled=${this.acting === s.entity_id}
+                        @click=${() => this.act(API, "unskip_today", s.entity_id, "Skip undone")}>Undo</button>`
+                    : status.key === "paused"
+                      ? nothing
+                      : html`<button data-action="taken" ?disabled=${this.acting === s.entity_id}
+                            @click=${() => this.act("switch", "turn_on", s.entity_id, "Marked taken")}>Taken</button>
+                          <button class="flat" data-action="skip" ?disabled=${this.acting === s.entity_id}
+                            @click=${() => this.act(API, "skip_today", s.entity_id, "Skipped for today")}>Skip</button>`}
               </div>`;
             })
           : html`<div class="muted">No doses today.</div>`}
@@ -444,16 +515,18 @@ export class HouseholdPillWatchPanel extends LitElement {
         ${skipNext
           ? html`<div class="row"><span>Skip next dose${skipNext.attributes.target_dose_time
               ? ` (${skipNext.attributes.target_dose_time})` : ""}</span>
-              <button class="flat" @click=${() => this.service("switch", "toggle", e.skip_next)}>
+              <button class="flat" ?disabled=${this.acting === e.skip_next}
+                @click=${() => this.act("switch", "toggle", e.skip_next,
+                  skipNext.state === "on" ? "Next dose back on" : "Next dose will be skipped")}>
                 ${skipNext.state === "on" ? "Cancel skip" : "Skip next"}</button></div>`
           : nothing}
         ${alertTo
-          ? html`<div class="row"><span>Alert to</span>${this.entitySelect(alertTo, e.alert_to)}</div>`
+          ? html`<div class="row"><span>Alert to</span>${this.entitySelect(alertTo, e.alert_to, "Alert to")}</div>`
           : nothing}
         ${e.remind_me_here
           ? html`<div class="row"><span>Get alerts at this spot</span>
-              <button class="flat" @click=${() => this.service("button", "press", e.remind_me_here)}>
-                Remind me here</button></div>`
+              <button class="flat" data-action="remind-here" ?disabled=${this.busy}
+                @click=${() => this.remindHere()}>Remind me here</button></div>`
           : nothing}
       </div>
       <div class="card">
@@ -467,9 +540,9 @@ export class HouseholdPillWatchPanel extends LitElement {
     `;
   }
 
-  private entitySelect(state: any, entityId: string) {
-    return html`<select @change=${(ev: any) =>
-      this.service("select", "select_option", entityId, { option: ev.target.value })}>
+  private entitySelect(state: any, entityId: string, label: string) {
+    return html`<select aria-label=${label} @change=${(ev: any) =>
+      this.act("select", "select_option", entityId, `${label} changed`, { option: ev.target.value })}>
       ${(state.attributes.options || []).map((o: string) =>
         html`<option value=${o} ?selected=${o === state.state}>${o}</option>`)}
     </select>`;
@@ -482,7 +555,7 @@ export class HouseholdPillWatchPanel extends LitElement {
   }
 
   private editorButtons(save: () => void) {
-    return html`${this.error ? html`<div class="error">${this.error}</div>` : nothing}
+    return html`${this.inlineError()}
       <div class="actions">
         <button class="flat" @click=${() => { this.editing = null; this.error = ""; }}>Cancel</button>
         <button ?disabled=${this.busy} @click=${save}>Save</button>
@@ -524,6 +597,8 @@ export class HouseholdPillWatchPanel extends LitElement {
         ]) } },
       },
       ...typeFields(this.form.schedule_type).map((k) => all[k]),
+      { name: "dose_units", selector: NUM(0, 99, 0.25) },
+      ...(this.form.schedule_type === "relative" ? [] : [{ name: "ask_units", selector: { boolean: {} } }]),
     ];
   }
 
@@ -561,6 +636,8 @@ export class HouseholdPillWatchPanel extends LitElement {
       { name: "supply_refill_to", required: true, selector: NUM(0, 10000) },
       { name: "supply_unit", selector: { text: {} } },
       { name: "supply_refill_add", selector: { boolean: {} } },
+      { name: "supply_cost", selector: NUM(0, 100000, 0.01) },
+      { name: "supply_refills", selector: NUM(0, 99) },
     ];
     return html`<div class="card">
       ${(d.supplies || []).length
@@ -573,7 +650,8 @@ export class HouseholdPillWatchPanel extends LitElement {
               <span class="meds">${s.supply_med}<br><span class="muted small">
                 ${live ? live.state : s.supply_units} ${s.supply_unit || "on hand"} · warn at ${s.supply_threshold}</span></span>
               ${low ? html`<span class="chip missed">Low</span>` : nothing}
-              ${refill ? html`<button class="flat" @click=${() => this.service("button", "press", refill)}>Refill</button>` : nothing}
+              ${refill ? html`<button class="flat" data-action="refill" ?disabled=${this.acting === refill}
+                @click=${() => this.refill(s, live, refill)}>Refill</button>` : nothing}
               <button class="flat" @click=${() => this.editSupply(s.supply_med)}>Edit</button>
               <button class="flat danger" @click=${() => this.deleteSupply(s.supply_med)}>Remove</button>
             </div>`;
@@ -640,10 +718,22 @@ export class HouseholdPillWatchPanel extends LitElement {
     if (hasWatch) {
       schema.push({ name: "watch_device", selector: { device: { integration: "wrist_assistant" } } });
     }
+    const places: any[] = this.st(this.detail.entities?.alerts)?.attributes?.places || [];
     return html`<div class="card">
       ${this.haForm(schema, this.alertsForm, (v) => (this.alertsForm = v))}
-      ${this.error ? html`<div class="error">${this.error}</div>` : nothing}
+      ${this.inlineError()}
       <div class="actions"><button ?disabled=${this.busy} @click=${() => this.saveAlerts()}>Save</button></div>
+    </div>
+    <div class="card">
+      <h3>Trip spots</h3>
+      <div class="muted small">Places saved with "Remind me here". Alerts reach you there as they do at home.
+        They clear on their own a day after you are back in an alert zone.</div>
+      ${places.length
+        ? places.map((p: any, i: number) => html`<div class="row">
+            <span>${p.name}<span class="muted small"> · saved ${String(p.added || "").slice(0, 10)}</span></span>
+            <button class="flat danger" data-action="remove-place" ?disabled=${this.busy}
+              @click=${() => this.removePlace(i, p.name)}>Remove</button></div>`)
+        : html`<div class="muted">No trip spots saved.</div>`}
     </div>`;
   }
 
@@ -655,9 +745,9 @@ export class HouseholdPillWatchPanel extends LitElement {
       { name: "travels_with", selector: { entity: { domain: "person" } } },
     ];
     return html`<div class="card">
-      ${where ? html`<div class="row"><span>Whereabouts</span>${this.entitySelect(where, e.whereabouts)}</div>` : nothing}
+      ${where ? html`<div class="row"><span>Whereabouts</span>${this.entitySelect(where, e.whereabouts, "Whereabouts")}</div>` : nothing}
       ${this.haForm(schema, this.petForm, (v) => (this.petForm = v))}
-      ${this.error ? html`<div class="error">${this.error}</div>` : nothing}
+      ${this.inlineError()}
       <div class="actions"><button ?disabled=${this.busy} @click=${() => this.savePetCare()}>Save</button></div>
     </div>`;
   }
@@ -723,8 +813,11 @@ export class HouseholdPillWatchPanel extends LitElement {
     .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
     .editor { border-top: 1px solid var(--divider-color); margin-top: 12px; padding-top: 12px; }
     .error { color: var(--error-color, #f44336); margin-top: 8px; }
+    .error.banner { margin: 0 0 16px; padding: 12px 16px; border-radius: 8px;
+      border: 1px solid var(--error-color, #f44336);
+      background: color-mix(in srgb, var(--error-color, #f44336) 10%, transparent); }
     .empty { text-align: center; padding: 48px 16px; color: var(--secondary-text-color); }
-    select { padding: 6px; border-radius: 6px; background: var(--card-background-color); color: var(--primary-text-color); }
+    select { padding: 6px; border-radius: 6px; font: inherit; font-size: 16px; background: var(--card-background-color); color: var(--primary-text-color); }
   `;
 }
 
