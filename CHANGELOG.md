@@ -4,6 +4,7 @@
 
 - Skipping a dose of several medications (listed on the dose, or through a group) asks which you did take. Tick none to skip the whole dose; tick some and the dose is marked with the rest left out, so their supplies are not counted down. The row then says which were not taken. This replaces the "Skip button for each medication" extra, which is removed.
 - Removed the pill-box plan: its sensor, its day number, the option, its tests, and its sections in the README and the bundled dashboards. The panel never displayed it and it did not understand groups or per-medication amounts.
+- Removed the bundled Lovelace dashboards (`dashboards/`). The panel replaced them; the README now describes the panel instead.
 - Lists are always A to Z, ignoring capitals: the Medications, Groups and Supplies tabs and every medication pick-list. The Schedule is listed by time.
 
 ## 0.13.0

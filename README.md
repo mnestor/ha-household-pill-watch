@@ -242,249 +242,31 @@ To preview any of these on demand (no waiting for a dose time, handy for a
 screenshot), add [`examples/simulate-reminder.yaml`](examples/simulate-reminder.yaml)
 and run the `script.simulate_med_reminder` action.
 
-## Dashboard
+## The Pill Watch panel
 
-A dashboard is optional, but the bundled ones are **auto-discovering**: they find
-every patient and dose automatically and need **no editing**, so adding, renaming,
-or removing a patient just updates them. Each has seven parts:
+Everything is done in **Pill Watch** in the sidebar. No dashboard cards are needed
+(the bundled Lovelace dashboards of earlier versions are gone).
 
-1. a red/green status panel (from the `needs_attention` sensors),
-2. a summary of **today's** scheduled doses (given / still to give, with times),
-3. one combined "Mark given" card with every dose due today (tap to mark),
-4. an "As needed (PRN)" card with a Log dose button per as-needed med, plus its "last taken" time, doses today, and rolling 30-day days-this-month count,
-5. one combined supplies card (units on hand, shown only if you track supplies),
-6. a per-patient schedule overview (every dose, time, medications, and days),
-7. a per-patient "current medications" list (full name, strength, brand, what it is for, dosage, and each med's dose times) for handing to a vet or doctor.
+- **Today**: the due dose and its one button (Mark taken, or Mark given for a pet), Skip
+  (which asks what was taken when a dose holds several medications), Undo, an As needed
+  card for medications with no schedule, and a strip when reminders are off or in test mode.
+- **Schedule**: doses by time. A dose holds medications or a group, with how many of each.
+- **Supplies**: a count per medication, counted down as doses are marked; Refill asks how
+  many came and records the date.
+- **Medications**: the list, A to Z, with details and prescribing doctor; groups such as
+  "Morning pills"; "Take as needed"; rename, stop or delete.
+- **Alerts**: whether reminders are sent and how loudly, phone or watch, where and how often.
+- **Pet care / Caretakers**: who looks after a pet, or a person with no Home Assistant
+  person of their own.
+- **Setup** (administrators): type, who to notify, optional extras, time format, daily reset.
 
-For any dose with **Ask for amount when marking** turned on, a "Dose amounts"
-card appears for setting the amount before marking given. It stays hidden when
-the option is off or nothing qualifies.
+### Who can manage whom
 
-Where a dose has a **Units consumed (this dose)** amount set, the today summary and
-schedule show it next to the medication (e.g. "Marcoumar ½"), so a half-pill day
-reads differently from a full one at a glance.
+The panel is open to every Home Assistant user, and the server decides what each sees:
 
-> **Dose ordering.** The bundled dashboards list each dose strictly in schedule
-> order (by time of day), so they stay correct however you display times. Home
-> Assistant's auto-generated device page is different: its **Controls** card sorts
-> entities alphabetically by name, so in 12-hour format times like "10:00 AM",
-> "2:00 PM", and "6:00 AM" sort as plain text and fall out of chronological order.
-> If you prefer that device page, set the patient's **Time format** to 24-hour in
-> Settings; the times then read 06:00, 14:00, 22:00 and sort correctly there too.
-
-Pick a layout (each file opens with a banner telling you exactly where to paste it):
-
-- **Recommended: [`lovelace-sections.yaml`](dashboards/lovelace-sections.yaml)** is a
-  responsive [Sections](https://www.home-assistant.io/dashboards/sections/) dashboard
-  that adapts to screen width on its own: one clean column on a phone, up to three
-  columns on a tablet or desktop, no manual layout choice. It is a whole dashboard, so
-  create a new dashboard, open its **Raw configuration editor**, and paste the file.
-  Needs Home Assistant 2024.3+ (Sections view).
-- **[`lovelace-card.yaml`](dashboards/lovelace-card.yaml)** is the same content as one
-  card you drop into an existing dashboard (**Add Card**, then **Manual**, then paste).
-  A single tall column.
-- **[`lovelace-card-2col.yaml`](dashboards/lovelace-card-2col.yaml)** is a wide paste-in
-  card: a full-width status banner above two columns, best on a roomy screen.
-
-All three use the same two HACS cards: [auto-entities](https://github.com/thomasloven/lovelace-auto-entities)
-(the auto-discovering lists) and [card-mod](https://github.com/thomasloven/lovelace-card-mod)
-(pins the pill icons blue so they stay out of the red/yellow/green status colours;
-without it the pills fall back to amber). No names or entity_ids to change in any of
-them. The standalone status panel is below if you want only that piece, and it needs
-no HACS cards at all.
-
-![Dashboard layout](https://raw.githubusercontent.com/mnestor/ha-household-pill-watch/main/images/dashboard-1col.png)
-
-*The auto-discovering cards, shown here in the single-column layout; the responsive `lovelace-sections.yaml` reflows these same cards by screen width.*
-
-![Today summary card](https://raw.githubusercontent.com/mnestor/ha-household-pill-watch/main/images/DosingStatus.png)
-
-*The today summary: doses given vs. still due, what is overdue or upcoming, and the times already-given doses were taken.*
-
-![As needed (PRN) card](https://raw.githubusercontent.com/mnestor/ha-household-pill-watch/main/images/PRN-card.png)
-
-*The As needed (PRN) card: a Log dose button per as-needed med, with its last-taken time, doses-today count, and rolling 30-day days-this-month count.*
-
-### Status panel (red/green, glanceable)
-
-A simple "all OK / attention needed" panel for the top of a dashboard, driven by
-the `needs_attention` sensors. Green when nothing is overdue, red (with who and
-what) when something needs investigating. Native card, no HACS needed:
-
-![Attention needed state](https://raw.githubusercontent.com/mnestor/ha-household-pill-watch/main/images/dashboard-attention-needed.png)
-
-```yaml
-type: markdown
-content: |-
-  {% set s = states.binary_sensor | selectattr('entity_id','search','_needs_attention') | selectattr('attributes.patient','defined') | list %}
-  {% set red = s | selectattr('state','eq','on') | list %}
-  {% if red | length == 0 %}
-  # 🟢 All OK
-  {% else %}
-  # 🔴 Attention needed
-  {% for p in red %}
-  - **{{ p.attributes.patient }}**: {{ p.attributes.overdue | join(', ') }}
-  {% endfor %}
-  {% endif %}
-```
-
-Because `binary_sensor.<patient>_needs_attention` is a standard `problem` entity,
-you can also drive a light, siren, pager, or notification straight off it.
-
-**Make the panel flash when attention is needed** (needs the HACS
-[card-mod](https://github.com/thomasloven/lovelace-card-mod) card). Add this to
-the markdown card above:
-
-```yaml
-card_mod:
-  style: |
-    ha-card {
-      {% if (states.binary_sensor | selectattr('entity_id','search','_needs_attention') | selectattr('attributes.patient','defined') | selectattr('state','eq','on') | list | length) > 0 %}
-      animation: mr-flash 1.2s ease-in-out infinite;
-      {% endif %}
-    }
-    @keyframes mr-flash {
-      0%, 100% { background-color: var(--card-background-color); }
-      50% { background-color: rgba(244, 67, 54, 0.55); }
-    }
-```
-
-For care settings, a **physical** flash is even better: trigger a lamp or siren
-off the `needs_attention` sensor so the alert is visible from across the room.
-
-### Schedule overview
-
-A card that lists each patient's full schedule (every dose, time, medications,
-and which days it applies), not just today. Auto-discovers all patients, respects
-each one's 12h/24h setting, and shows "Daily" or the specific days. Native
-markdown card, no HACS needed:
-
-![Schedule overview](https://raw.githubusercontent.com/mnestor/ha-household-pill-watch/main/images/ScheduleOverview.png)
-
-```yaml
-type: markdown
-content: |-
-  ## 📋 Medication schedule
-  {% set meds = states.switch | selectattr('attributes.medications','defined') | list %}
-  {% set week = ['mon','tue','wed','thu','fri','sat','sun'] %}
-  {% for p in (meds | map(attribute='attributes.patient') | unique | list | sort) %}
-  {% set _byp = meds | selectattr('attributes.patient','eq',p) | sort(attribute='attributes.dose_time') | list %}
-  {% set pdoses = (_byp | rejectattr('attributes.schedule_type','eq','prn') | list) + (_byp | selectattr('attributes.schedule_type','eq','prn') | list) %}
-  {% set ptype = pdoses[0].attributes.patient_type | default('person') %}
-  ### {{ {'dog':'🐕','cat':'🐈','person':'🧑','bird':'🐦','rabbit':'🐇','other':'🐾'}.get(ptype,'💊') }} {{ p }}
-  {% for d in pdoses %}
-  {%- set days = d.attributes.days or week %}
-  {%- set fmt = '%H:%M' if d.attributes.time_format == '24h' else '%-I:%M %p' %}
-  - **{{ as_timestamp(today_at(d.attributes.dose_time)) | timestamp_custom(fmt) }}** {{ d.attributes.medications }} ({{ 'Daily' if days|length == 7 else (week | select('in', days) | map('capitalize') | join(', ')) }})
-  {%- endfor %}
-  {% endfor %}
-```
-
-### Filtering to one patient or group
-
-Every dose, supply, and status entity carries a `patient` attribute, so any card
-can be scoped to a single patient or a group by filtering on it, handy for a
-per-person or per-room overview. (Suggested by GitHub user blubbel42.)
-
-In the markdown cards (status panel, today summary, schedule overview), add a
-patient filter where the entity list is built:
-
-```yaml
-{% set meds = states.switch | selectattr('attributes.medications','defined')
-   | selectattr('attributes.patient','eq','Person A') | list %}
-```
-
-For a group, pass a list of names instead:
-
-```yaml
-| selectattr('attributes.patient','in',['Whiskers','Mittens','Felix'])
-```
-
-In the auto-entities cards (Mark given, Supplies), add the same check inside the
-template's `if` (Supplies is identical on `states.number`):
-
-```yaml
-{% for s in states.switch if s.attributes.medications is defined
-   and s.attributes.patient == 'Person A' %}
-```
-
-The only entity without a `patient` attribute is the Log dose (PRN)
-**button**, so on the As-needed (PRN) card filter it by entity_id, which
-starts with the patient's name (lowercased, spaces become underscores):
-
-```yaml
-{% for s in states.button if 'Log ' in s.name and s.name.endswith('dose')
-   and s.entity_id.startswith('button.person_a_') %}
-```
-
-The "last taken" and "doses today" sensors on that card do carry `patient`, so
-they keep using the `selectattr` form like the rest.
-
-### Current medications
-
-A read-only list of every medication a patient takes, with the optional detail
-(strength, brand, what it is for, dosage), for handing to a vet or doctor.
-
-Add the detail per medication in **Configure, Add medication detail**:
-
-![Medication detail form](https://raw.githubusercontent.com/mnestor/ha-household-pill-watch/main/images/medication-detail.png)
-
-It reads the `medications` sensor; native markdown card, no HACS needed:
-
-```yaml
-type: markdown
-content: |-
-  ## 💊 Current medications
-  {% for s in states.sensor if s.attributes.medications is defined and s.entity_id.endswith('_medications') %}
-  ### {{ s.attributes.patient }}
-  {% for m in s.attributes.medications %}
-  - **{{ m.full_name or m.name }}**{% if m.brand %} ({{ m.brand }}){% endif %}{% if m.strength %} {{ m.strength }}{% endif %}{% if m.prescribed_for %}, for {{ m.prescribed_for }}{% endif %}{% if m.dosage %}, {{ m.dosage }}{% endif %}
-  {% endfor %}
-  {% endfor %}
-```
-
-![Current medications card](https://raw.githubusercontent.com/mnestor/ha-household-pill-watch/main/images/current-medications.png)
-
-*The current-medications card: each patient's medications with strength and dosage, plus each med's dose times, for handing to a vet or doctor.*
-
-## Roles & sharing
-
-Split day-to-day care from setup and oversight using Home Assistant's own user
-roles. There are no accounts to build here; it is all HA.
-
-- **Caregivers** get [`lovelace-caregiver.yaml`](dashboards/lovelace-caregiver.yaml):
-  a simplified view with the status banner, today's doses (tap to mark given),
-  as-needed logging, low supplies to refill, and a current-medications reference.
-  It has no config and no editable supply counts, so it is safe to hand to anyone
-  helping out.
-- **Admins** get [`lovelace-admin.yaml`](dashboards/lovelace-admin.yaml): the
-  manage-and-audit view with a full per-patient setup audit, editable supply
-  counts, attention/guard sensors, pointers to History and Logbook (adherence,
-  and who marked or refilled), and a test-reminder button. Configuring doses,
-  supplies, and reminders stays in the integration's Configure flow, which is
-  already admin-only.
-
-To set it up:
-
-1. Create each caregiver as a **non-admin** user: Settings → People → Users → Add
-   user, with Administrator left off.
-2. Create two dashboards (Settings → Dashboards → Add dashboard) and paste each
-   file into its Raw configuration editor.
-3. On the admin dashboard turn on **Admin only** (Settings → Dashboards → the
-   dashboard → Settings) so non-admin users cannot see it. Caregivers can still
-   tap Mark given, log a PRN dose, and refill on the caregiver dashboard.
-
-![Caregiver dashboard](https://raw.githubusercontent.com/mnestor/ha-household-pill-watch/main/images/meds-caregiver.png)
-
-*The caregiver dashboard: what to do now, mark a dose given, refill a low supply,
-and a current-medications reference. No config and no editable counts, so it is
-safe to share.*
-
-![Admin dashboard](https://raw.githubusercontent.com/mnestor/ha-household-pill-watch/main/images/admin-dashboard.png)
-
-*The admin dashboard: a full per-patient setup audit, editable supply counts,
-attention and guard sensors, pointers to History and Logbook for adherence and
-who marked or refilled, and a test-reminder button.*
+- a user manages the person linked to their own Home Assistant person,
+- plus every pet or person they are a caretaker of,
+- administrators manage everyone, and are the only ones who see Setup.
 
 ## Settings (per patient)
 
