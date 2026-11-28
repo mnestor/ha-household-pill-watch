@@ -21,6 +21,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
 from .alerts import DATA_ALERTS, PatientAlerts
+from .panel import async_register_panel, async_unregister_panel
 from .clock_runtime import DATA_CLOCKS, async_notify_zone_change
 from .const import (
     CONF_DOSES,
@@ -63,6 +64,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     alerts.start()
     entry.async_on_unload(alerts.stop)
+    if "frontend" in hass.config.components and getattr(hass, "http", None):
+        await async_register_panel(hass, entry.entry_id)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     _check_supply_issues(hass, entry)
     return True
@@ -75,6 +78,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.data.get(DATA_CLOCKS, {}).pop(entry.entry_id, None)
         hass.data.get(DATA_ALERTS, {}).pop(entry.entry_id, None)
         hass.data.get(DATA_CLOCK_REFRESH, {}).pop(entry.entry_id, None)
+        async_unregister_panel(hass, entry.entry_id)
     return unloaded
 
 
