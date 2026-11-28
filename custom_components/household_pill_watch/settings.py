@@ -1,7 +1,7 @@
 """This project's own per-patient settings: one validation for every editor.
 
-Used by the websocket API behind the panel's Settings area. Doses, supplies
-and medication details keep their own (original) settings screens.
+Alert and care settings (Alerts and Pet care tabs) and setup (Setup tab),
+validated here for the websocket API behind the panel.
 """
 
 from __future__ import annotations
@@ -12,6 +12,9 @@ import voluptuous as vol
 from homeassistant.helpers import config_validation as cv
 
 from .const import (
+    PATIENT_TYPES,
+    notify_name,
+    TIME_PATTERN,
     CONF_ALERT_ZONES,
     CONF_CARETAKERS,
     CONF_CRITICAL,
@@ -37,7 +40,6 @@ from .const import (
     DELIVERY_LIVE,
     DELIVERY_OFF,
     DELIVERY_SHADOW,
-    PATIENT_ICONS,
 )
 
 # Keys removed from options when set to None / empty (they are optional).
@@ -97,14 +99,12 @@ _FEATURES = {
 
 SETUP_SCHEMA = vol.Schema(
     {
-        vol.Optional(CONF_PATIENT_TYPE): vol.In(list(PATIENT_ICONS)),
+        vol.Optional(CONF_PATIENT_TYPE): vol.In(list(PATIENT_TYPES)),
         # May be empty: caretakers, when set, get the reminders instead.
         vol.Optional(CONF_NOTIFY): cv.string,
         **{vol.Optional(key): cv.boolean for key in _FEATURES},
         vol.Optional(CONF_TIME_FORMAT): vol.In(["12h", "24h"]),
-        vol.Optional(CONF_RESET_TIME): vol.Match(
-            r"^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$"
-        ),
+        vol.Optional(CONF_RESET_TIME): vol.Match(TIME_PATTERN),
     },
     extra=vol.PREVENT_EXTRA,
 )
@@ -131,7 +131,7 @@ def apply_setup(options: dict[str, Any], changes: dict[str, Any]) -> dict[str, A
         merged.pop(gone, None)
     for key, value in valid.items():
         if key == CONF_NOTIFY:
-            value = str(value).removeprefix("notify.")
+            value = notify_name(value)
         elif key == CONF_RESET_TIME:
             value = str(value)[:5]
         merged[key] = value

@@ -18,6 +18,7 @@ from homeassistant.util import dt as dt_util
 from .alerts import DATA_ALERTS, PatientAlerts
 from .clock_runtime import async_notify_zone_change
 from .const import (
+    device_info,
     CONF_PATIENT,
     CONF_PERSON,
     CONF_PHONE_DEVICE,
@@ -45,11 +46,7 @@ async def async_setup_entry(
 
 
 def _device_info(entry: ConfigEntry) -> dict:
-    return {
-        "identifiers": {(DOMAIN, entry.entry_id)},
-        "name": entry.data[CONF_PATIENT],
-        "manufacturer": "Household Pill Watch",
-    }
+    return device_info(entry.entry_id, entry.data[CONF_PATIENT])
 
 
 class AlertTargetSelect(SelectEntity, RestoreEntity):

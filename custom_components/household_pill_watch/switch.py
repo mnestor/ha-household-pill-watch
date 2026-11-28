@@ -36,6 +36,7 @@ from .skip_next import SkipNextSwitch
 from .patient_clock import resolve_scheduled_at
 from .pet_runtime import entity_boarded
 from .const import (
+    device_info,
     CONF_ANCHOR_DATE,
     CONF_ASK_UNITS,
     CONF_CYCLE_OFF,
@@ -377,11 +378,7 @@ class MedicationDoseSwitch(SwitchEntity, RestoreEntity):
         # at mark time so the normal mark-given honours the chosen amount.
         self._amount_unique_id = f"{entry.entry_id}_amount_{id_base_rel}"
         self._attr_is_on = False
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, entry.entry_id)},
-            "name": patient,
-            "manufacturer": "Household Pill Watch",
-        }
+        self._attr_device_info = device_info(entry.entry_id, patient)
 
     def _format_time(self, hhmm: str) -> str:
         """Format 24h 'HH:MM' per the patient's time_format setting."""
@@ -948,11 +945,7 @@ class MedicationDosePauseSwitch(SwitchEntity):
         self._attr_unique_id = (
             f"{entry.entry_id}_pause_{slugify(self._time + '_' + meds)}"
         )
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, entry.entry_id)},
-            "name": patient,
-            "manufacturer": "Household Pill Watch",
-        }
+        self._attr_device_info = device_info(entry.entry_id, patient)
 
     @property
     def is_on(self) -> bool:

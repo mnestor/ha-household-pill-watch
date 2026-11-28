@@ -1,6 +1,6 @@
 """Remove a dose's or supply's entities from the registry when it goes away,
-so nothing lingers as "unavailable". Shared by the settings screens and the
-panel API."""
+so nothing lingers as "unavailable", and carry entities over when a rename
+changes their unique ids."""
 
 from __future__ import annotations
 
@@ -11,15 +11,14 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import slugify
 
+from .edit_logic import dose_key
 from .const import (
     CONF_ASK_UNITS,
     CONF_DOSES,
-    CONF_MEDS,
     CONF_PAUSE_SWITCHES,
     CONF_SCHEDULE_TYPE,
     CONF_STREAK,
     CONF_SUPPLY_MED,
-    CONF_TIME,
     DOMAIN,
     SCHEDULE_PRN,
     dose_max_per_day,
@@ -27,18 +26,12 @@ from .const import (
 )
 
 
-def _slug(dose: dict[str, Any]) -> str:
-    return slugify(
-        str(dose.get(CONF_TIME, ""))[:5] + "_" + str(dose.get(CONF_MEDS, ""))
-    )
-
-
 def dose_aux_ids(
     entry: ConfigEntry, dose: dict[str, Any], include_all: bool = False
 ) -> set[tuple[str, str]]:
     """(domain, unique_id) of a dose's entities other than its switch. With
     include_all every possible one, so a full prune catches drifted options."""
-    slug, eid = _slug(dose), entry.entry_id
+    slug, eid = dose_key(dose), entry.entry_id
     stype = dose.get(CONF_SCHEDULE_TYPE) or ""
     ids: set[tuple[str, str]] = set()
     if include_all or stype == SCHEDULE_PRN:
@@ -69,7 +62,7 @@ def prune_dose_entities(
     hass: HomeAssistant, entry: ConfigEntry, dose: dict[str, Any]
 ) -> None:
     """A removed dose, or one whose time/medications changed (new entity ids)."""
-    targets = {("switch", f"{entry.entry_id}_{_slug(dose)}")}
+    targets = {("switch", f"{entry.entry_id}_{dose_key(dose)}")}
     targets |= dose_aux_ids(entry, dose, include_all=True)
     _remove(hass, targets)
 
@@ -108,7 +101,7 @@ def prune_feature_entities(
         targets.append(("sensor", f"{eid}_streak"))
     if old.get(CONF_PAUSE_SWITCHES) and not new.get(CONF_PAUSE_SWITCHES):
         targets += [
-            ("switch", f"{eid}_pause_{_slug(dose)}")
+            ("switch", f"{eid}_pause_{dose_key(dose)}")
             for dose in old.get(CONF_DOSES) or []
         ]
     _remove(hass, targets)
@@ -146,7 +139,7 @@ def rekey_dose_entities(
     hass: HomeAssistant, entry: ConfigEntry, old: dict[str, Any], new: dict[str, Any]
 ) -> None:
     """A dose whose medications were renamed keeps its entities."""
-    old_slug, new_slug = _slug(old), _slug(new)
+    old_slug, new_slug = dose_key(old), dose_key(new)
 
     def swap(rest: str) -> str | None:
         for prefix in _DOSE_PREFIXES:

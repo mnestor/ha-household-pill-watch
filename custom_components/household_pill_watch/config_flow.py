@@ -1,4 +1,6 @@
-"""Config and options flow for the Household Pill Watch integration."""
+"""Adding a person or pet, and changing who and which phone they are linked to.
+
+Everything else is managed in the sidebar panel."""
 
 from __future__ import annotations
 
@@ -17,6 +19,8 @@ from homeassistant.helpers import (
 from .patient_clock import phone_devices_for_person
 from .pet_runtime import notify_service_for_device
 from .const import (
+    PATIENT_TYPES,
+    notify_name,
     CONF_CARETAKERS,
     CONF_DOSES,
     CONF_NAG_INTERVAL,
@@ -54,12 +58,8 @@ def _type_selector() -> selector.SelectSelector:
     return selector.SelectSelector(
         selector.SelectSelectorConfig(
             options=[
-                {"value": "person", "label": "Person"},
-                {"value": "dog", "label": "Dog"},
-                {"value": "cat", "label": "Cat"},
-                {"value": "bird", "label": "Bird"},
-                {"value": "rabbit", "label": "Rabbit"},
-                {"value": "other", "label": "Other"},
+                {"value": value, "label": label}
+                for value, label in PATIENT_TYPES.items()
             ],
             mode=selector.SelectSelectorMode.DROPDOWN,
         )
@@ -163,7 +163,7 @@ class MedicationReminderConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         user_input = self._user_input
         patient = user_input[CONF_PATIENT]
         link: dict[str, Any] = {}
-        notify = str(user_input.get(CONF_NOTIFY) or "").removeprefix("notify.")
+        notify = notify_name(user_input.get(CONF_NOTIFY))
         if phone:
             link = {CONF_PERSON: user_input[CONF_PERSON], CONF_PHONE_DEVICE: phone}
             # A linked person is reminded on their own phone unless told otherwise.

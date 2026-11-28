@@ -17,9 +17,4 @@ labels in English.
 ## Keep a language current
 
 When a release adds new keys to `en.json`, existing locales fall back to English
-for them until they are updated. Run the coverage check to see exactly which
-keys each locale is missing:
-
-```
-python scripts/check_translations.py
-```
+for them until they are updated.

@@ -20,7 +20,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.restore_state import RestoreEntity
 
 from .clock_runtime import entity_now
-from .const import DEFAULT_RESET_TIME, DOMAIN, med_day
+from .const import DEFAULT_RESET_TIME, med_day, device_info
 from .dose_logic import pick_skip_target
 
 _REFRESH = timedelta(minutes=1)
@@ -38,11 +38,7 @@ class SkipNextSwitch(SwitchEntity, RestoreEntity):
         self._target: tuple[str, date] | None = None
         self._attr_name = "Skip next dose"
         self._attr_unique_id = f"{entry.entry_id}_skip_next"
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, entry.entry_id)},
-            "name": patient,
-            "manufacturer": "Household Pill Watch",
-        }
+        self._attr_device_info = device_info(entry.entry_id, patient)
 
     # --- helpers ----------------------------------------------------------------
 

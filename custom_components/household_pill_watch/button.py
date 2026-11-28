@@ -31,6 +31,7 @@ from homeassistant.util import slugify
 
 from .clock_runtime import entity_local, entity_now
 from .const import (
+    device_info,
     CONF_DOSES,
     CONF_GROUPS,
     CONF_DOSE_UNITS,
@@ -144,11 +145,7 @@ class MedicationRefillButton(ButtonEntity):
         self._attr_name = f"{med} refill"
         self._attr_icon = "mdi:package-variant-plus" if refill_add else "mdi:refresh"
         self._attr_unique_id = f"{entry.entry_id}_refill_{slugify(med)}"
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, entry.entry_id)},
-            "name": patient,
-            "manufacturer": "Household Pill Watch",
-        }
+        self._attr_device_info = device_info(entry.entry_id, patient)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -191,11 +188,7 @@ class MedicationLogDoseButton(ButtonEntity):
         self._amounts = dict(amounts or {})
         self._attr_name = f"Log {meds} dose"
         self._attr_unique_id = f"{entry.entry_id}_logdose_{slugify(time + '_' + meds)}"
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, entry.entry_id)},
-            "name": patient,
-            "manufacturer": "Household Pill Watch",
-        }
+        self._attr_device_info = device_info(entry.entry_id, patient)
 
     async def async_press(self) -> None:
         """Log one dose taken now (button tap); records the current time."""
@@ -239,11 +232,7 @@ class MedicationDoseSkipTodayButton(ButtonEntity):
         self._parent_unique_id = f"{entry.entry_id}_{base}"
         self._attr_name = f"Skip {time} ({meds})"
         self._attr_unique_id = f"{entry.entry_id}_skiptoday_{base}"
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, entry.entry_id)},
-            "name": patient,
-            "manufacturer": "Household Pill Watch",
-        }
+        self._attr_device_info = device_info(entry.entry_id, patient)
 
     async def async_press(self) -> None:
         parent = er.async_get(self.hass).async_get_entity_id(
@@ -266,11 +255,7 @@ class RemindMeHereButton(ButtonEntity):
         self._entry_id = entry.entry_id
         self._attr_name = "Remind me here"
         self._attr_unique_id = f"{entry.entry_id}_remind_me_here"
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, entry.entry_id)},
-            "name": patient,
-            "manufacturer": "Household Pill Watch",
-        }
+        self._attr_device_info = device_info(entry.entry_id, patient)
 
     async def async_press(self) -> None:
         from .alerts import DATA_ALERTS

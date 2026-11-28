@@ -42,6 +42,9 @@ from .alert_logic import (
     prune_places,
 )
 from .const import (
+    dose_handled,
+    notify_name,
+    device_info,
     CONF_ALERT_ZONES,
     CONF_CARETAKERS,
     CONF_CRITICAL,
@@ -106,7 +109,7 @@ class PatientAlerts:
         self.critical: bool = bool(opts.get(CONF_CRITICAL, DEFAULT_CRITICAL))
         self.interval: int = int(opts.get(CONF_NAG_INTERVAL, DEFAULT_NAG_INTERVAL))
         self.window: int = int(opts.get(CONF_NAG_MINUTES, DEFAULT_NAG_MINUTES))
-        self.notify: str = str(opts.get(CONF_NOTIFY) or "").removeprefix("notify.")
+        self.notify: str = notify_name(opts.get(CONF_NOTIFY))
         self.person: str | None = opts.get(CONF_PERSON)
         self.phone: str | None = opts.get(CONF_PHONE_DEVICE)
         # A pet's caretakers (a person-linked patient alerts only themselves).
@@ -221,19 +224,27 @@ class PatientAlerts:
         state = self.hass.states.get(self.person)
         if state is None:
             return None
-        zones = state.attributes.get("in_zones")
-        if zones is None:
-            zones = ["zone.home"] if state.state == "home" else []
-        for zone_id in zones:
+        for zone_id in self._zones_of(state):
             if zone_id in self.zones:
                 return self._zone_coords(zone_id)
         return None
 
+    @staticmethod
+    def _zones_of(state: State) -> list[str]:
+        """The zones a person is in; from their state alone when the person
+        entity does not list them."""
+        zones = state.attributes.get("in_zones")
+        if zones is None:
+            zones = ["zone.home"] if state.state == "home" else []
+        return zones
+
+    def _first_zone(self) -> tuple[str, float, float] | None:
+        """The first reminder place that has coordinates (normally Home)."""
+        return next((c for c in map(self._zone_coords, self.zones) if c), None)
+
     def miles_from_last_zone(self) -> float | None:
         lat, lon = self._phone_coords()
-        last = self._last_zone or next(
-            (c for c in map(self._zone_coords, self.zones) if c), None
-        )
+        last = self._last_zone or self._first_zone()
         if lat is None or lon is None or last is None:
             return None
         return distance_miles(float(lat), float(lon), last[1], last[2])
@@ -242,7 +253,7 @@ class PatientAlerts:
         """A pet at home while every caretaker is beyond the travel distance."""
         if get_whereabouts(self.hass, self.entry.entry_id) != WHEREABOUTS_HOME:
             return False
-        home = next((c for c in map(self._zone_coords, self.zones) if c), None)
+        home = self._first_zone()
         if home is None:
             return False
         for person in self.caretakers:
@@ -260,9 +271,7 @@ class PatientAlerts:
         return True
 
     def last_zone_name(self) -> str:
-        last = self._last_zone or next(
-            (c for c in map(self._zone_coords, self.zones) if c), None
-        )
+        last = self._last_zone or self._first_zone()
         return last[0] if last else "home"
 
     def travelling(self) -> bool:
@@ -292,26 +301,11 @@ class PatientAlerts:
         state = self.hass.states.get(person)
         if state is None or state.state in ("unknown", "unavailable"):
             return True
-        zones = state.attributes.get("in_zones")
-        if zones is None:
-            zones = ["zone.home"] if state.state == "home" else []
-        return any(z in self.zones for z in zones)
+        return any(z in self.zones for z in self._zones_of(state))
 
     def closest_zone_name(self) -> str | None:
-        zones = []
-        for zone_id in self.zones:
-            z = self.hass.states.get(zone_id)
-            if z is None:
-                continue
-            name = z.attributes.get("friendly_name") or zone_id.split(".", 1)[-1]
-            lat, lon = z.attributes.get("latitude"), z.attributes.get("longitude")
-            if lat is not None and lon is not None:
-                zones.append((name, float(lat), float(lon)))
-        lat = lon = None
-        tracker = self._phone_tracker()
-        if tracker is not None:
-            lat = tracker.attributes.get("latitude")
-            lon = tracker.attributes.get("longitude")
+        zones = [c for c in map(self._zone_coords, self.zones) if c]
+        lat, lon = self._phone_coords()
         return closest_zone(lat, lon, zones) or "home"
 
     def _phone_tracker_id(self) -> str | None:
@@ -389,7 +383,7 @@ class PatientAlerts:
                 key=entity_id,
                 scheduled_at=due,
                 deadline_at=deadline,
-                handled=state.state == "on" or bool(attrs.get("skipped_today")),
+                handled=dose_handled(state.state, attrs.get("skipped_today")),
                 paused=bool(attrs.get("paused")),
             )
             kind, self._states[entity_id] = decide(
@@ -737,11 +731,7 @@ class PatientAlertsSensor(SensorEntity):
         self._alerts = alerts
         self._attr_name = "Alerts"
         self._attr_unique_id = f"{entry.entry_id}_alerts"
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, entry.entry_id)},
-            "name": alerts.patient,
-            "manufacturer": "Household Pill Watch",
-        }
+        self._attr_device_info = device_info(entry.entry_id, alerts.patient)
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()

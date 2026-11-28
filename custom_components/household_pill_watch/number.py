@@ -17,7 +17,7 @@ Decrement rules (deliberately simple and safe):
   does not restore, since the dose was actually given.
 - The per-dose tracking (which doses were counted today and by how much) is
   persisted in the entity attributes and restored on startup, so a reload (the
-  options flow reloads the entry on every change) or a restart between a mark
+  panel reloads the entry on every save) or a restart between a mark
   and an un-mark does not lose it, which would otherwise drop the restore or
   double-count a re-toggle. An additive refill preserves that tracking. A
   manual count or set-to refill records already-given doses with zero refundable
@@ -49,6 +49,7 @@ from homeassistant.util import slugify
 
 from .clock_runtime import entity_local, entity_now
 from .const import (
+    device_info,
     CONF_ASK_UNITS,
     CONF_DOSES,
     CONF_GROUPS,
@@ -76,7 +77,6 @@ from .const import (
     DEFAULT_SUPPLY_REFILL_TO,
     DEFAULT_SUPPLY_THRESHOLD,
     DEFAULT_SUPPLY_UNITS,
-    DOMAIN,
     EVENT_DOSE_LOGGED,
     EVENT_DOSE_UNDONE,
     EVENT_SUPPLY_REFILL,
@@ -188,11 +188,7 @@ class MedicationSupplyNumber(NumberEntity, RestoreEntity):
         self._consumed_amount: dict[str, float] = {}
         self._attr_name = f"{self._med} supply"
         self._attr_unique_id = f"{entry.entry_id}_supply_{slugify(self._med)}"
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, entry.entry_id)},
-            "name": patient,
-            "manufacturer": "Household Pill Watch",
-        }
+        self._attr_device_info = device_info(entry.entry_id, patient)
 
     @property
     def native_value(self) -> float:
@@ -293,7 +289,7 @@ class MedicationSupplyNumber(NumberEntity, RestoreEntity):
                 pass
             # Restore the per-dose decrement tracking so an un-mark or re-toggle
             # after a reload/restart still balances. Without this it resets to
-            # empty on every entry reload (which the options flow triggers on any
+            # empty on every entry reload (which any save from the panel triggers, on any
             # change), dropping the restore or double-counting a re-toggle.
             consumed = last.attributes.get("consumed")
             if isinstance(consumed, dict):
@@ -595,11 +591,7 @@ class MedicationDoseAmountNumber(RestoreEntity, NumberEntity):
         self._attr_unique_id = (
             f"{entry.entry_id}_amount_{slugify(self._time + '_' + self._meds)}"
         )
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, entry.entry_id)},
-            "name": patient,
-            "manufacturer": "Household Pill Watch",
-        }
+        self._attr_device_info = device_info(entry.entry_id, patient)
 
     @property
     def native_value(self) -> float:

@@ -39,13 +39,9 @@ export const ENTITIES = {
   time_zone: "sensor.sonia_time_zone",
   skip_next: "switch.sonia_skip_next_dose",
   alert_to: "select.sonia_alert_to",
-  phone: "select.sonia_phone",
   whereabouts: null,
   remind_me_here: "button.sonia_remind_me_here",
-  needs_attention: "binary_sensor.sonia_needs_attention",
   dose_switches: ["switch.sonia_8_00_am_vitamin_d"],
-  skip_buttons: { "08_00_vitamin_d": "button.sonia_skip_08_00_vitamin_d" },
-  refill_buttons: { vitamin_d: "button.sonia_refill_vitamin_d" },
   supplies: { vitamin_d: "number.sonia_vitamin_d_supply" },
   pause_switches: {} as Record<string, string>,
 };
@@ -55,13 +51,11 @@ export const PATIENT = {
   patient: "Sonia",
   patient_type: "person",
   person: "person.sonia",
-  caretakers: [],
   entities: ENTITIES,
 };
 
 export const DETAIL = {
   ...PATIENT,
-  phone_device: "dev1",
   doses: [
     { time: "08:00", meds: "Vitamin D", schedule_type: "weekdays", days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] },
   ],
@@ -70,7 +64,7 @@ export const DETAIL = {
   ],
   medications: [{ med_name: "Vitamin D", strength: "2000 IU" }],
   groups: [] as any[],
-  reminder: { time_format: "12h", reset_time: "00:01", nag_minutes: 240, nag_interval: 10 },
+  reminder: { nag_minutes: 240, nag_interval: 10 },
   settings: {
     delivery: "shadow", critical: true, travel_miles: 75, alert_zones: ["zone.home"],
     watch_device: null, caretakers: [], travels_with: null,

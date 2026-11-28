@@ -34,6 +34,7 @@ from .alerts import DATA_ALERTS, PatientAlertsSensor
 from .clock_sensors import clock_sensors
 from .clock_runtime import entity_local, entity_now, entity_track_patient_time
 from .const import (
+    device_info,
     CONF_DOSES,
     CONF_GROUPS,
     CONF_MEDICATIONS,
@@ -118,11 +119,7 @@ class MedicationNextDoseSensor(SensorEntity):
         self._meds: str | None = None
         self._attr_name = "Next dose"
         self._attr_unique_id = f"{entry.entry_id}_next_dose"
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, entry.entry_id)},
-            "name": patient,
-            "manufacturer": "Household Pill Watch",
-        }
+        self._attr_device_info = device_info(entry.entry_id, patient)
 
     def _compute(self) -> None:
         """Find the soonest dose datetime strictly after now."""
@@ -186,11 +183,7 @@ class MedicationLastTakenSensor(RestoreSensor):
         self._attr_unique_id = (
             f"{entry.entry_id}_lasttaken_{slugify(time + '_' + meds)}"
         )
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, entry.entry_id)},
-            "name": patient,
-            "manufacturer": "Household Pill Watch",
-        }
+        self._attr_device_info = device_info(entry.entry_id, patient)
 
     @property
     def native_value(self) -> datetime | None:
@@ -249,11 +242,7 @@ class MedicationDosesTodaySensor(RestoreSensor):
         self._attr_unique_id = (
             f"{entry.entry_id}_dosestoday_{slugify(time + '_' + meds)}"
         )
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, entry.entry_id)},
-            "name": patient,
-            "manufacturer": "Household Pill Watch",
-        }
+        self._attr_device_info = device_info(entry.entry_id, patient)
 
     def _period_key(self) -> str:
         """The date of the counting period now belongs to (reset to reset)."""
@@ -342,11 +331,7 @@ class MedicationDaysThisMonthSensor(RestoreSensor):
         self._attr_unique_id = (
             f"{entry.entry_id}_daysmonth_{slugify(time + '_' + meds)}"
         )
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, entry.entry_id)},
-            "name": patient,
-            "manufacturer": "Household Pill Watch",
-        }
+        self._attr_device_info = device_info(entry.entry_id, patient)
 
     def _prune(self) -> None:
         """Drop any recorded day that has aged out of the rolling window."""
@@ -431,11 +416,7 @@ class MedicationsSensor(SensorEntity):
         )
         self._attr_name = "Medications"
         self._attr_unique_id = f"{entry.entry_id}_medications"
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, entry.entry_id)},
-            "name": patient,
-            "manufacturer": "Household Pill Watch",
-        }
+        self._attr_device_info = device_info(entry.entry_id, patient)
 
     @property
     def native_value(self) -> int:
@@ -491,11 +472,7 @@ class MedicationStreakSensor(SensorEntity):
         self._store: Store | None = None
         self._attr_name = "Adherence streak"
         self._attr_unique_id = f"{entry.entry_id}_streak"
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, entry.entry_id)},
-            "name": patient,
-            "manufacturer": "Household Pill Watch",
-        }
+        self._attr_device_info = device_info(entry.entry_id, patient)
 
     @staticmethod
     def _dose_key(time: Any, meds: Any) -> str:

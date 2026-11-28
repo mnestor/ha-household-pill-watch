@@ -313,12 +313,6 @@ def test_clock_local_converts_aware_datetime():
     )
 
 
-def test_clock_today_at_builds_patient_local_instant():
-    clock = patient_clock.PatientClock(DENVER)
-    when = clock.today_at(utc(2026, 11, 28, 12, 0), 8, 0)
-    assert when == datetime(2026, 11, 28, 8, 0, tzinfo=DENVER)
-
-
 # --- DailyLocalTrigger --------------------------------------------------------
 # Drives the daily reset (and other once-a-day jobs) on the patient's wall
 # clock: at most once per local date, with a catch-up when a time-zone change

@@ -1,9 +1,9 @@
 """The Household Pill Watch integration.
 
-One config entry per patient. Each entry creates a switch per dose (on = given
-today) and a binary sensor that is on when all of that patient's doses are
-given. Reminders/notifications are handled by companion automations that read
-the dose switches (see companion-automations.yaml).
+One config entry per person or pet. Each entry creates a switch per dose (on =
+given today), supply counters, status sensors and one PatientAlerts (alerts.py)
+that sends the reminders. Everything is managed from the sidebar panel through
+the websocket API (websocket.py).
 """
 
 from __future__ import annotations
@@ -22,16 +22,11 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
 from .alerts import DATA_ALERTS, PatientAlerts
+from .edit_logic import known_medications
 from .panel import async_register_panel, async_remove_panel_if_unused
 from .websocket import async_register as websocket_register
 from .clock_runtime import DATA_CLOCKS, async_notify_zone_change
 from .const import (
-    CONF_DOSES,
-    CONF_GROUP_MEDS,
-    CONF_GROUPS,
-    CONF_MED_NAME,
-    CONF_MEDICATIONS,
-    CONF_MEDS,
     CONF_PATIENT,
     CONF_PHONE_DEVICE,
     CONF_SUPPLIES,
@@ -39,7 +34,6 @@ from .const import (
     CONF_TRAVELS_WITH,
     DOMAIN,
     WHEREABOUTS_TRAVELLING,
-    meds_contains,
 )
 from .patient_clock import TIME_ZONE_ATTR, PatientClock, pick_geocoded_entity
 from .pet_runtime import DATA_CLOCK_REFRESH, caretaker_phone, get_whereabouts
@@ -60,7 +54,7 @@ PLATFORMS: list[Platform] = [
 
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
-    """Register the websocket API used by the panel's Settings area."""
+    """Register the websocket API behind the panel."""
     websocket_register(hass)
     return True
 
@@ -158,7 +152,7 @@ async def _async_setup_clock(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
 
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Reload when doses are added/removed in the options flow."""
+    """Reload when anything about this person or pet is saved."""
     await hass.config_entries.async_reload(entry.entry_id)
 
 
@@ -179,31 +173,20 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
 @callback
 def _check_supply_issues(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Warn (in Repairs) about a tracked supply whose medication matches no
-    dose, since it would then never decrement. Reconciles against the issue
-    registry on every reload, so cleared/renamed supplies drop their warning."""
+    """Warn (in Repairs) about a tracked supply whose medication is not one
+    this person has, since nothing would ever count it down. Reconciles against
+    the issue registry on every reload, so a fixed supply drops its warning."""
     patient = entry.data[CONF_PATIENT]
-    meds_strings = [d.get(CONF_MEDS, "") for d in entry.options.get(CONF_DOSES, [])]
-    groups = entry.options.get(CONF_GROUPS)
     # A supply for a medication that is on the list but on no dose yet is
     # normal (it is tracked first, scheduled later); only a name that matches
     # nothing at all is worth a warning.
-    listed = {
-        str(m.get(CONF_MED_NAME, "")).strip().lower()
-        for m in entry.options.get(CONF_MEDICATIONS) or []
-    } | {
-        str(m).strip().lower()
-        for g in groups or []
-        for m in g.get(CONF_GROUP_MEDS) or []
-    }
+    known = known_medications(dict(entry.options))
     prefix = f"supply_no_dose_{entry.entry_id}_"
     current: set[str] = set()
     for supply in entry.options.get(CONF_SUPPLIES, []):
         med = str(supply.get(CONF_SUPPLY_MED, "")).strip()
-        if not med or any(meds_contains(ms, med, groups) for ms in meds_strings):
+        if not med or med.lower() in known:
             continue
-        if med.lower() in listed:
-            continue  # on the medication list, just not on a dose yet
         issue_id = f"{prefix}{slugify(med)}"
         current.add(issue_id)
         ir.async_create_issue(

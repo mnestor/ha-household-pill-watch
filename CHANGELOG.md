@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14.1
+
+Cleanup only; nothing should behave differently.
+
+- Removed dead code: unused helpers and constants, the unused `settings/get` command, response fields the panel never read, and the translation coverage script and its workflow.
+- One helper where there were several copies: the device every entity belongs to (23 copies), the list of a person's medications (3), the dose key (2), the time pattern (3), zone lookups in the reminder code.
+- Panel: saving and deleting go through one shared step instead of eleven near-identical methods; words and styles moved to their own files; form schemas keep their identity between renders so Home Assistant's form fields are not rebuilt on every state change in the house.
+
 ## 0.14.0
 
 - Skipping a dose of several medications (listed on the dose, or through a group) asks which you did take. Tick none to skip the whole dose; tick some and the dose is marked with the rest left out, so their supplies are not counted down. The row then says which were not taken. This replaces the "Skip button for each medication" extra, which is removed.

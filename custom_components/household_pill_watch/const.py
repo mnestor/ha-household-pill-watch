@@ -31,7 +31,6 @@ CONF_DOSES = "doses"
 CONF_TIME = "time"
 # Add-dose form only: optional extra times to create the same dose at, in one go
 # (not stored on a dose; each time becomes its own dose).
-CONF_EXTRA_TIMES = "additional_times"
 CONF_MEDS = "meds"
 CONF_DAYS = "days"
 CONF_NOTIFY = "notify"
@@ -104,12 +103,10 @@ DEFAULT_MAX_PER_DAY = 0
 # Optional per-dose consumption override: units this specific dose takes from the
 # medication's supply. 0 = use the supply's default "units consumed per dose".
 CONF_DOSE_UNITS = "dose_units"
-DEFAULT_DOSE_UNITS = 0.0
 # Opt-in: ask for the amount actually taken when marking this dose given (for a
 # med whose dose varies, e.g. adjusted from a reading). Adds a per-dose amount
 # number the mark honours. Off = always decrement the configured amount.
 CONF_ASK_UNITS = "ask_units"
-DEFAULT_ASK_UNITS = False
 
 # Supply / refill tracking (per medication).
 CONF_SUPPLIES = "supplies"
@@ -174,12 +171,10 @@ DEFAULT_PAUSE_SWITCHES = False
 DEFAULT_STREAK = False
 DEFAULT_SNOOZE_MINUTES = 30
 DEFAULT_SUPPLY_UNITS = 30
-DEFAULT_SUPPLY_UNIT = ""  # no unit label by default (bare number)
 DEFAULT_SUPPLY_PER_DOSE = 1
 
 # Common medication units/forms offered for a supply (a custom value is allowed).
 # Used only as a display unit on the supply and amount entities.
-SUPPLY_UNITS = ["tablets", "capsules", "drops", "ml", "bottles", "syringes", "pens"]
 
 # Per-day outcome codes for the adherence streak (see streak_stats / classify_day).
 OUTCOME_TAKEN = "taken"  # every dose due that day was given
@@ -461,50 +456,6 @@ def supply_unit_for(meds, supplies):
             if unit:
                 return unit
     return ""
-
-
-def normalize_time(value):
-    """Parse a time to 'HH:MM' (24-hour), or None if it is not a valid time.
-
-    Accepts 'HH:MM', 'H:MM', 'HH:MM:SS' (seconds dropped), and '.' as the
-    hour/minute separator. Used to clean a user-entered time.
-    """
-    parts = re.split(r"[:.]", str(value).strip())
-    if len(parts) not in (2, 3):
-        return None
-    try:
-        hour, minute = int(parts[0]), int(parts[1])
-    except (ValueError, TypeError):
-        return None
-    if 0 <= hour <= 23 and 0 <= minute <= 59:
-        return f"{hour:02d}:{minute:02d}"
-    return None
-
-
-def expand_dose_times(primary, extra):
-    """The ordered, unique 'HH:MM' times for a dose from its primary time and an
-    optional free-text "additional times" string, plus any tokens that were not
-    valid times.
-
-    `extra` tokens are separated by comma, semicolon, or whitespace, each parsed
-    by normalize_time. The primary time comes first; duplicates are dropped.
-    Returns (times, invalid), where invalid lists the unparseable tokens so the
-    form can report them. An unparseable primary yields no times.
-    """
-    times: list[str] = []
-    invalid: list[str] = []
-    primary_norm = normalize_time(primary)
-    if primary_norm is not None:
-        times.append(primary_norm)
-    for token in re.split(r"[,;\s]+", str(extra or "").strip()):
-        if not token:
-            continue
-        norm = normalize_time(token)
-        if norm is None:
-            invalid.append(token)
-        elif norm not in times:
-            times.append(norm)
-    return times, invalid
 
 
 def _parse_iso_date(value):
@@ -941,3 +892,31 @@ def current_medications(doses, details):
                 "prescriber": str(det.get(CONF_MED_PRESCRIBER) or "").strip(),
             }
     return [seen[k] for k in sorted(seen)]
+
+
+def device_info(entry_id, name):
+    """The device every entity of one person or pet belongs to."""
+    return {
+        "identifiers": {(DOMAIN, entry_id)},
+        "name": name,
+        "manufacturer": "Household Pill Watch",
+    }
+
+
+# "HH:MM" or "HH:MM:SS", as Home Assistant's time picker sends it.
+TIME_PATTERN = r"^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$"
+
+# What a person or pet can be, with the label shown when adding one.
+PATIENT_TYPES = {
+    "person": "Person",
+    "dog": "Dog",
+    "cat": "Cat",
+    "bird": "Bird",
+    "rabbit": "Rabbit",
+    "other": "Other pet",
+}
+
+
+def notify_name(value):
+    """A notify service as stored: without the "notify." domain prefix."""
+    return str(value or "").removeprefix("notify.")

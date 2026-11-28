@@ -167,13 +167,6 @@ class PatientClock:
         """An aware datetime converted to the patient's zone."""
         return value.astimezone(self._tz)
 
-    def today_at(self, utc_now: datetime, hour: int, minute: int) -> datetime:
-        """hour:minute on the patient's current local date."""
-        local = self.now(utc_now)
-        return datetime(
-            local.year, local.month, local.day, hour, minute, tzinfo=self._tz
-        )
-
 
 class DailyLocalTrigger:
     """A once-a-day job (the daily reset) on the patient's wall clock.

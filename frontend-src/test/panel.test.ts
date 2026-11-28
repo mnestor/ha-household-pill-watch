@@ -853,7 +853,7 @@ describe("Pill Watch panel: alerts and setup", () => {
     const words = section.textContent.replace(/\s+/g, " ");
     expect(words).to.contain("Phone: mobile_app_sonia_iphone");
     expect(words).to.contain("The phone is not chosen here");
-    expect(el.watchLabel()).to.equal("Apple Watch (optional)");
+    expect(section.querySelector("ha-form").computeLabel({ name: "watch_device" })).to.equal("Apple Watch (optional)");
     // The watch picker sits in this section, not among the delivery settings.
     expect(section.querySelector("ha-form")).to.exist;
   });

@@ -1,7 +1,7 @@
 """Shared validation for doses, supplies and medication details.
 
-Used by the "add patient" settings screens and by the panel's websocket API,
-so both build exactly the same records. No Home Assistant imports.
+Builds and rewrites the records the panel's websocket API saves: doses,
+supplies, medications and groups.
 """
 
 from __future__ import annotations
@@ -13,6 +13,8 @@ from typing import Any
 from homeassistant.util import slugify
 
 from .const import (
+    expand_medications,
+    TIME_PATTERN,
     CONF_SUPPLIES,
     CONF_MEDICATIONS,
     CONF_GROUPS,
@@ -71,7 +73,7 @@ from .const import (
     split_medications,
 )
 
-_TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$")
+_TIME = re.compile(TIME_PATTERN)
 
 
 def dose_from_input(user_input: dict[str, Any], today: date) -> dict[str, Any]:
@@ -395,14 +397,22 @@ def rename_medication(
     return out, changed
 
 
-def medication_names(options: dict[str, Any]) -> set[str]:
-    """Every name in use, lower-cased: medications with details, group
-    members, group names, and what doses list."""
+def known_medications(options: dict[str, Any]) -> set[str]:
+    """Every medication this person or pet has, lower-cased: those with
+    details, those in a group, and those a dose names (through its groups)."""
+    groups = options.get(CONF_GROUPS)
     names = {str(m.get(CONF_MED_NAME, "")) for m in options.get(CONF_MEDICATIONS) or []}
-    for group in options.get(CONF_GROUPS) or []:
-        names.add(str(group.get(CONF_GROUP_NAME, "")))
-        names |= {str(m) for m in group.get(CONF_GROUP_MEDS) or []}
+    names |= {str(m) for g in groups or [] for m in g.get(CONF_GROUP_MEDS) or []}
     for dose in options.get(CONF_DOSES) or []:
-        names |= set(split_medications(str(dose.get(CONF_MEDS, ""))))
-    names |= {str(s.get(CONF_SUPPLY_MED, "")) for s in options.get(CONF_SUPPLIES) or []}
+        names |= set(
+            split_medications(expand_medications(str(dose.get(CONF_MEDS, "")), groups))
+        )
     return {n.strip().lower() for n in names if n.strip()}
+
+
+def medication_names(options: dict[str, Any]) -> set[str]:
+    """Every name already in use, lower-cased, which a new or renamed
+    medication may not take: the medications, plus group names and supplies."""
+    names = {str(g.get(CONF_GROUP_NAME, "")) for g in options.get(CONF_GROUPS) or []}
+    names |= {str(s.get(CONF_SUPPLY_MED, "")) for s in options.get(CONF_SUPPLIES) or []}
+    return known_medications(options) | {n.strip().lower() for n in names if n.strip()}

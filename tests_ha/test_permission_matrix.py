@@ -14,7 +14,6 @@ from custom_components.household_pill_watch.const import CONF_PERSON, DOMAIN
 
 TIERS = {
     "patients": "listed",
-    "settings/get": "listed",
     "patient": "manage",
     "dose/save": "manage",
     "dose/remove": "manage",

@@ -22,19 +22,6 @@ async def _entry(hass: HomeAssistant) -> MockConfigEntry:
     return entry
 
 
-async def test_get_settings(hass: HomeAssistant, hass_ws_client) -> None:
-    entry = await _entry(hass)
-    ws = await hass_ws_client(hass)
-    await ws.send_json({"id": 1, "type": f"{DOMAIN}/settings/get"})
-    msg = await ws.receive_json()
-    assert msg["success"]
-    patient = next(p for p in msg["result"] if p["entry_id"] == entry.entry_id)
-    assert patient["patient"] == "Whiskers"
-    assert patient["settings"]["delivery"] == "shadow"
-    assert patient["settings"]["alert_zones"] == ["zone.home"]
-    assert patient["settings"]["travel_miles"] == 75
-
-
 async def test_update_settings_applies(hass: HomeAssistant, hass_ws_client) -> None:
     entry = await _entry(hass)
     ws = await hass_ws_client(hass)

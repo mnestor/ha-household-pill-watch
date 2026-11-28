@@ -21,7 +21,7 @@ from .clock_runtime import (
     entity_on_zone_change,
     get_clock,
 )
-from .const import DOMAIN
+from .const import device_info
 
 
 def clock_sensors(
@@ -45,11 +45,7 @@ class _PatientClockSensor(SensorEntity):
     def __init__(self, entry: ConfigEntry, patient: str) -> None:
         self._attr_name = self._label
         self._attr_unique_id = f"{entry.entry_id}_{self._key}"
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, entry.entry_id)},
-            "name": patient,
-            "manufacturer": "Household Pill Watch",
-        }
+        self._attr_device_info = device_info(entry.entry_id, patient)
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()

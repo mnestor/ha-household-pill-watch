@@ -5,7 +5,7 @@
 // pet care and (for administrators) setup. The server decides who may manage
 // whom: a user manages their own entry and the pets they care for; admins
 // manage everyone. Visual rules live in DESIGN.md at the repository root.
-import { LitElement, css, html, nothing } from "lit";
+import { LitElement, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import {
   AMOUNT,
@@ -29,104 +29,22 @@ import {
   typeFields,
   wallTime,
 } from "./logic.js";
+import { styles } from "./styles.js";
+import { ALERT_KINDS, DAYS, HELPERS, LABELS, NUM, TARGETS, TYPES, aToZ, byName, opts, snap } from "./text.js";
 
 const API = "household_pill_watch";
+const DELIVERY = [
+  { name: "delivery", required: true, selector: { select: { mode: "list", options: opts([
+    ["live", "On: send reminders to the phone"],
+    ["shadow", "Test mode: log reminders, send nothing"],
+    ["off", "Off: no reminders"],
+  ]) } } },
+  { name: "critical", selector: { boolean: {} } },
+];
 const CONFIGURE = "/config/integrations/integration/household_pill_watch";
 type Tab = "today" | "schedule" | "supplies" | "medications" | "alerts" | "pet" | "setup";
 type Editing = { kind: "dose" | "supply" | "medication" | "group"; key: any } | null;
 
-const LABELS: Record<string, string> = {
-  time: "Time",
-  meds: "Medications",
-  med_name: "Medication name",
-  name: "Group name",
-  schedule_type: "Repeats",
-  days: "Days",
-  interval_days: "Every N days",
-  cycle_on: "Days on",
-  cycle_off: "Days off",
-  month_days: "Days of the month",
-  relative_count: "Doses per day",
-  relative_offset_hours: "Hours between doses",
-  min_interval_hours: "At least this many hours apart (0 = no limit)",
-  max_per_day: "At most this many a day (0 = no limit)",
-  anchor_date: "Start date",
-  end_date: "End date",
-  ask_units: "Ask for the amount each time",
-  supply_med: "Medication",
-  supply_units: "On hand now",
-  supply_per_dose: "Used per dose, when a dose or group doesn't say",
-  supply_threshold: "Warn when at or below",
-  supply_refill_to: "A full supply is",
-  supply_unit: "Counted in (tablets, ml...)",
-  supply_refill_add: "A refill adds a full supply to what is left",
-  supply_cost: "Cost per unit",
-  supply_refills: "Refills left on the prescription",
-  full_name: "Full name",
-  strength: "Strength",
-  brand: "Brand",
-  prescribed_for: "Prescribed for",
-  dosage: "Dosage instructions",
-  prescriber: "Prescribing doctor",
-  as_needed: "Take as needed (no schedule)",
-  as_needed_amount: "How many each time",
-  delivery: "Reminders",
-  critical: "Break through silent mode",
-  watch_device: "Apple Watch (optional)",
-  alert_zones: "Reminder places",
-  travel_miles: "Ask \"Are you travelling?\" beyond (miles)",
-  nag_interval: "Remind again every (minutes)",
-  nag_minutes: "Mark as missed after (minutes)",
-  caretakers: "Caretakers",
-  travels_with: "Travels with",
-  patient_type: "This is a",
-  notify: "Send reminders to",
-  pause_switches: "Pause switch for each dose",
-  streak: "Streak counter",
-  time_format: "Time format",
-  reset_time: "New day starts at",
-};
-
-const HELPERS: Record<string, string> = {
-  name: "Like \"Morning pills\". A dose uses the group by this name, so it cannot be changed later.",
-  meds: "",
-  ask_units: "For a dose whose amount varies. You enter the amount when you mark it.",
-  as_needed: "No reminders. It gets a \"Log a dose\" button on Today, for when one is taken.",
-  supply_cost: "0 means don't track cost.",
-  supply_refills: "Counts down by one each refill. 0 means don't track.",
-  critical: "The phone sounds even when muted or on Do Not Disturb.",
-  watch_device: "Only for sending reminders to a watch as well. Leave empty for phone only.",
-  alert_zones: "Leave empty to use Home.",
-  travel_miles: "Further than this from the last reminder place, the reminder asks whether to remind you where you are.",
-  nag_interval: "While a dose is due and unmarked.",
-  nag_minutes: "A dose not marked this long after its time is recorded as Missed, and its reminders stop.",
-  caretakers: "Choose as many as you need.",
-  travels_with: "While Whereabouts is Travelling, doses follow this person's time zone.",
-  patient_type: "Pets say \"Given\" instead of \"Taken\" and get a Pet care tab.",
-  notify: "The Home Assistant notify service that receives the reminders, usually the phone's.",
-  pause_switches: "Pauses one dose until you resume it. A paused dose sends no reminders and is not counted missed.",
-  streak: "Counts days in a row with every dose marked.",
-  reset_time: "Doses go back to not marked at this time. Keep it between the last dose of one day and the first of the next.",
-};
-
-const TARGETS: Record<string, string> = { phone: "Phone", watch: "Watch", both: "Phone and watch" };
-
-const ALERT_KINDS: Record<string, string> = {
-  nag: "Reminder", notice: "Away notice", travel: "Travelling?", missed: "Missed", clear: "Cleared",
-};
-
-const opts = (pairs: [string, string][]) => pairs.map(([value, label]) => ({ value, label }));
-const DAYS = opts([
-  ["mon", "Mon"], ["tue", "Tue"], ["wed", "Wed"], ["thu", "Thu"],
-  ["fri", "Fri"], ["sat", "Sat"], ["sun", "Sun"],
-]);
-const TYPES = opts([
-  ["person", "Person"], ["dog", "Dog"], ["cat", "Cat"], ["bird", "Bird"], ["rabbit", "Rabbit"], ["other", "Other pet"],
-]);
-const NUM = (min: number, max: number, step = 1) => ({ number: { min, max, step, mode: "box" } });
-const snap = (value: any) => JSON.stringify(value ?? null);
-/** A to Z, ignoring capitals: a pick-list is searched by eye, not by the order things were entered. */
-const aToZ = (names: string[]) => [...names].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
 
 export class HouseholdPillWatchPanel extends LitElement {
   @property({ attribute: false }) hass: any;
@@ -135,7 +53,6 @@ export class HouseholdPillWatchPanel extends LitElement {
 
   @state() patients: any[] | null = null;
   @state() detail: any = null;
-  @state() single = false; // exactly one person or pet: no list, no back arrow
   @state() tab: Tab = "today";
   @state() editing: Editing = null;
   @state() form: any = {};
@@ -193,6 +110,11 @@ export class HouseholdPillWatchPanel extends LitElement {
     }
   }
 
+  /** Exactly one person or pet to manage: no list, no back arrow. */
+  private get single(): boolean {
+    return this.patients?.length === 1;
+  }
+
   // --- words ------------------------------------------------------------------------
 
   private get isPet(): boolean {
@@ -204,8 +126,8 @@ export class HouseholdPillWatchPanel extends LitElement {
     return (patientType || "person") === "person" ? "taken" : "given";
   }
 
-  private chipLabel(status: { key: string; label: string }, state: any, patientType?: string): string {
-    if (status.key === "given") return this.word(patientType) === "taken" ? "Taken" : "Given";
+  private chipLabel(status: { key: string; label: string }, state: any): string {
+    if (status.key === "given") return this.word() === "taken" ? "Taken" : "Given";
     if (status.key === "upcoming" && state?.attributes?.schedule_type === "prn") return "As needed";
     return status.label;
   }
@@ -229,7 +151,6 @@ export class HouseholdPillWatchPanel extends LitElement {
       this.error = err?.message || "No reply from Home Assistant";
       return;
     }
-    this.single = patients.length === 1;
     this.patients = patients;
     if (this.detail) return;
     // With only one person or pet to manage, or arriving from a notification
@@ -244,9 +165,7 @@ export class HouseholdPillWatchPanel extends LitElement {
   }
 
   async openPatient(entryId: string): Promise<void> {
-    this.editing = null;
-    this.error = "";
-    this.confirming = "";
+    this.cancelEdit();
     this.tab = "today";
     this.acting = entryId;
     try {
@@ -294,9 +213,7 @@ export class HouseholdPillWatchPanel extends LitElement {
 
   private back(): void {
     this.detail = null;
-    this.editing = null;
-    this.error = "";
-    this.confirming = "";
+    this.cancelEdit();
     this.loadPatients();
   }
 
@@ -357,10 +274,9 @@ export class HouseholdPillWatchPanel extends LitElement {
   }
 
   private async saveCurrent(): Promise<boolean> {
-    if (this.editing?.kind === "dose") return this.saveDose();
-    if (this.editing?.kind === "supply") return this.saveSupply();
-    if (this.editing?.kind === "medication") return this.saveMedication();
-    if (this.editing?.kind === "group") return this.saveGroup();
+    const editors = { dose: this.saveDose, supply: this.saveSupply, medication: this.saveMedication,
+      group: this.saveGroup };
+    if (this.editing) return editors[this.editing.kind].call(this);
     if (this.tab === "alerts") return this.saveAlerts();
     if (this.tab === "pet") return this.savePetCare();
     return this.saveSetup();
@@ -431,7 +347,7 @@ export class HouseholdPillWatchPanel extends LitElement {
   async remindHere(): Promise<void> {
     let name = "";
     await this.run(async () => {
-      const result = await this.ws("place/add", { entry_id: this.detail.entry_id });
+      const result = await this.call("place/add");
       name = result?.place?.name || "this spot";
     }, "");
     if (name) this.toast(`Saved "${name}". Reminders now reach you here.`);
@@ -478,49 +394,48 @@ export class HouseholdPillWatchPanel extends LitElement {
     this.open({ kind: "group", key: name }, this.withAmounts(form, form.meds));
   }
 
-  async saveGroup(): Promise<boolean> {
+  /** A command about the person or pet that is open. */
+  private call(type: string, data: any = {}): Promise<any> {
+    return this.ws(type, { entry_id: this.detail.entry_id, ...data });
+  }
+
+  /** Save or remove something, then show the result: the editor closes and
+   * everything is read again. `before` runs first, inside the same attempt. */
+  private async commit(type: string, data: any, done: string, before?: () => Promise<any>): Promise<boolean> {
+    const ok = await this.run(async () => {
+      await before?.();
+      await this.call(type, data);
+    }, done);
+    if (ok) {
+      this.editing = null;
+      await this.reloadDetail();
+    }
+    return ok;
+  }
+
+  saveGroup(): Promise<boolean> {
     const meds: string[] = this.form.meds || [];
     const group = {
       name: this.editing?.key ?? String(this.form.name || "").trim(),
       meds,
       amounts: amountsFromForm(this.form, meds) || {},
     };
-    const ok = await this.run(
-      () => this.ws("group/save", { entry_id: this.detail.entry_id, group }), "Group saved");
-    if (ok) {
-      this.editing = null;
-      await this.reloadDetail();
-    }
-    return ok;
+    return this.commit("group/save", { group }, "Group saved");
   }
 
-  async deleteGroup(name: string): Promise<void> {
-    const ok = await this.run(
-      () => this.ws("group/remove", { entry_id: this.detail.entry_id, name }), `${name} deleted`);
-    if (ok) {
-      this.editing = null;
-      await this.reloadDetail();
-    }
+  deleteGroup(name: string): Promise<boolean> {
+    return this.commit("group/remove", { name }, `${name} deleted`);
   }
 
-  async saveDose(): Promise<boolean> {
-    const msg: any = { entry_id: this.detail.entry_id, dose: doseFormToPayload(this.form) };
-    if (this.editing?.key !== null && this.editing?.key !== undefined) msg.index = this.editing.key;
-    const ok = await this.run(() => this.ws("dose/save", msg), "Dose saved");
-    if (ok) {
-      this.editing = null;
-      await this.reloadDetail();
-    }
-    return ok;
+  saveDose(): Promise<boolean> {
+    const index = this.editing?.key;
+    const data: any = { dose: doseFormToPayload(this.form) };
+    if (index !== null && index !== undefined) data.index = index;
+    return this.commit("dose/save", data, "Dose saved");
   }
 
-  async deleteDose(index: number): Promise<void> {
-    const ok = await this.run(
-      () => this.ws("dose/remove", { entry_id: this.detail.entry_id, index }), "Dose deleted");
-    if (ok) {
-      this.editing = null;
-      await this.reloadDetail();
-    }
+  deleteDose(index: number): Promise<boolean> {
+    return this.commit("dose/remove", { index }, "Dose deleted");
   }
 
   private supplyLive(med: string): any {
@@ -540,31 +455,19 @@ export class HouseholdPillWatchPanel extends LitElement {
     );
   }
 
-  async saveSupply(): Promise<boolean> {
-    const payload = supplyFormToPayload(this.form);
-    const entity = this.detail.entities?.supplies?.[slugify(String(payload.supply_med || ""))];
+  saveSupply(): Promise<boolean> {
+    const supply = supplyFormToPayload(this.form);
+    const entity = this.detail.entities?.supplies?.[slugify(String(supply.supply_med || ""))];
     const live = this.st(entity);
-    const ok = await this.run(async () => {
-      // A corrected count goes to the live counter first: saving reloads it from there.
-      if (this.editing?.key && live && Number(live.state) !== payload.supply_units) {
-        await this.hass.callService("number", "set_value", { entity_id: entity, value: payload.supply_units });
-      }
-      await this.ws("supply/save", { entry_id: this.detail.entry_id, supply: payload });
-    }, "Supply saved");
-    if (ok) {
-      this.editing = null;
-      await this.reloadDetail();
-    }
-    return ok;
+    const corrected = this.editing?.key && live && Number(live.state) !== supply.supply_units;
+    // A corrected count goes to the live counter first: saving reloads it from there.
+    return this.commit("supply/save", { supply }, "Supply saved", corrected
+      ? () => this.hass.callService("number", "set_value", { entity_id: entity, value: supply.supply_units })
+      : undefined);
   }
 
-  async deleteSupply(med: string): Promise<void> {
-    const ok = await this.run(
-      () => this.ws("supply/remove", { entry_id: this.detail.entry_id, med }), `Stopped tracking ${med}`);
-    if (ok) {
-      this.editing = null;
-      await this.reloadDetail();
-    }
+  deleteSupply(med: string): Promise<boolean> {
+    return this.commit("supply/remove", { med }, `Stopped tracking ${med}`);
   }
 
   /** The as-needed entry of exactly this medication, if it has one. */
@@ -586,7 +489,7 @@ export class HouseholdPillWatchPanel extends LitElement {
     });
   }
 
-  async saveMedication(): Promise<boolean> {
+  saveMedication(): Promise<boolean> {
     const { as_needed, as_needed_amount, min_interval_hours, max_per_day, ...details } = this.form;
     const medication = {
       ...details,
@@ -600,27 +503,15 @@ export class HouseholdPillWatchPanel extends LitElement {
     };
     const was = this.editing?.key;
     const rename = was && was !== medication.med_name ? { rename_from: was } : {};
-    const ok = await this.run(
-      () => this.ws("medication/save", { entry_id: this.detail.entry_id, medication, ...rename }),
-      "Medication saved");
-    if (ok) {
-      this.editing = null;
-      await this.reloadDetail();
-    }
-    return ok;
+    return this.commit("medication/save", { medication, ...rename }, "Medication saved");
   }
 
-  async deleteMedication(name: string, keepDetails = false): Promise<void> {
-    const ok = await this.run(
-      () => this.ws("medication/remove", { entry_id: this.detail.entry_id, name, keep_details: keepDetails }),
+  deleteMedication(name: string, keepDetails = false): Promise<boolean> {
+    return this.commit("medication/remove", { name, keep_details: keepDetails },
       keepDetails ? `${name} stopped` : `${name} deleted`);
-    if (ok) {
-      this.editing = null;
-      await this.reloadDetail();
-    }
   }
 
-  async saveAlerts(): Promise<boolean> {
+  saveAlerts(): Promise<boolean> {
     const f = this.alertsForm;
     const settings: any = {
       delivery: f.delivery,
@@ -630,30 +521,20 @@ export class HouseholdPillWatchPanel extends LitElement {
     };
     if (f.watch_device !== undefined) settings.watch_device = f.watch_device || null;
     const reminder = { nag_minutes: Number(f.nag_minutes), nag_interval: Number(f.nag_interval) };
-    const ok = await this.run(
-      () => this.ws("alerts/save", { entry_id: this.detail.entry_id, settings, reminder }), "Alert settings saved");
-    if (ok) await this.reloadDetail();
-    return ok;
+    return this.commit("alerts/save", { settings, reminder }, "Alert settings saved");
   }
 
-  async savePetCare(): Promise<boolean> {
+  savePetCare(): Promise<boolean> {
     const settings = {
       caretakers: this.petForm.caretakers || [],
       travels_with: this.petForm.travels_with || null,
     };
-    const ok = await this.run(
-      () => this.ws("settings/update", { entry_id: this.detail.entry_id, settings }),
-      this.isPet ? "Pet care saved" : "Caretakers saved");
-    if (ok) await this.reloadDetail();
-    return ok;
+    return this.commit("settings/update", { settings }, this.isPet ? "Pet care saved" : "Caretakers saved");
   }
 
-  async saveSetup(): Promise<boolean> {
+  saveSetup(): Promise<boolean> {
     const setup = { ...this.setupForm, reset_time: String(this.setupForm.reset_time || "00:01").slice(0, 5) };
-    const ok = await this.run(
-      () => this.ws("setup/save", { entry_id: this.detail.entry_id, setup }), "Setup saved");
-    if (ok) await this.reloadDetail();
-    return ok;
+    return this.commit("setup/save", { setup }, "Setup saved");
   }
 
   // --- render: shell --------------------------------------------------------------------
@@ -695,16 +576,22 @@ export class HouseholdPillWatchPanel extends LitElement {
   /** A question asked in place, in the row it is about. The safe answer is
    * focused and Escape picks it. */
   private ask(question: string, yes: string, no: string, onYes: () => Promise<any> | void, danger = false) {
-    const close = () => { this.confirming = ""; };
-    return html`<div class="confirm" role="group" aria-label=${question}
-        @keydown=${(ev: KeyboardEvent) => { if (ev.key === "Escape") close(); }}>
-      <div>${question}</div>
+    return this.question(question, html`<div>${question}</div>
       <div class="item-actions">
         <button class=${danger ? "danger" : "primary"} data-action="confirm" ?disabled=${this.busy}
-          @click=${async () => { close(); await onYes(); }}>${yes}</button>
-        <button data-safe data-action="keep" @click=${close}>${no}</button>
-      </div>
-    </div>`;
+          @click=${async () => { this.closeQuestion(); await onYes(); }}>${yes}</button>
+        <button data-safe data-action="keep" @click=${this.closeQuestion}>${no}</button>
+      </div>`);
+  }
+
+  private closeQuestion = (): void => {
+    this.confirming = "";
+  };
+
+  /** The frame of any question asked in place. Escape picks the safe answer. */
+  private question(label: string, content: unknown) {
+    return html`<div class="confirm" role="group" aria-label=${label}
+      @keydown=${(ev: KeyboardEvent) => { if (ev.key === "Escape") this.closeQuestion(); }}>${content}</div>`;
   }
 
   /** Save / Cancel, or the unsaved-changes question when the user tried to leave. */
@@ -730,17 +617,40 @@ export class HouseholdPillWatchPanel extends LitElement {
       </div>`;
   }
 
+  /** Is this editor open? With a key: for that item (null is "adding one"). */
+  private isEditing(kind: string, key?: unknown): boolean {
+    return this.editing?.kind === kind && (key === undefined || this.editing.key === key);
+  }
+
   private cancelEdit = (): void => {
     this.editing = null;
     this.error = "";
     this.confirming = "";
   };
 
+  private fieldLabel = (field: any): string => String(field.name).startsWith(AMOUNT)
+    ? `${String(field.name).slice(AMOUNT.length)}: how many each time` : LABELS[field.name] || field.name;
+
+  private fieldHelper = (field: any): string => HELPERS[field.name] || "";
+
+  private _schemas = new Map<string, any[]>();
+
+  /** The same array for the same schema. The panel re-renders on every state
+   * change in the house, and a new schema object each time would make ha-form
+   * rebuild its fields under the user's fingers. */
+  private keep(schema: any[]): any[] {
+    const key = JSON.stringify(schema);
+    let kept = this._schemas.get(key);
+    if (!kept) {
+      if (this._schemas.size > 60) this._schemas.clear();
+      this._schemas.set(key, (kept = schema));
+    }
+    return kept;
+  }
+
   private haForm(schema: any[], data: any, onChange: (v: any) => void) {
-    return html`<ha-form .hass=${this.hass} .data=${data} .schema=${schema}
-      .computeLabel=${(s: any) => String(s.name).startsWith(AMOUNT)
-        ? `${String(s.name).slice(AMOUNT.length)}: how many each time` : LABELS[s.name] || s.name}
-      .computeHelper=${(s: any) => HELPERS[s.name] || ""}
+    return html`<ha-form .hass=${this.hass} .data=${data} .schema=${this.keep(schema)}
+      .computeLabel=${this.fieldLabel} .computeHelper=${this.fieldHelper}
       @value-changed=${(ev: any) => onChange({ ...ev.detail.value })}></ha-form>`;
   }
 
@@ -889,7 +799,7 @@ export class HouseholdPillWatchPanel extends LitElement {
    * dose with the rest left out, so their supplies are not counted down. */
   private askSkip(id: string, meds: string[], what: string) {
     const word = this.word();
-    const close = () => { this.confirming = ""; };
+    const close = this.closeQuestion;
     const took = this.tookAnyway.filter((m) => meds.includes(m));
     const toggle = (med: string, on: boolean) => {
       this.tookAnyway = on ? [...this.tookAnyway, med] : this.tookAnyway.filter((m) => m !== med);
@@ -907,9 +817,7 @@ export class HouseholdPillWatchPanel extends LitElement {
       return this.act(API, "mark_given", id,
         `Marked ${word}: ${taken.join(", ")}. Skipped: ${skipped.join(", ")}`, { skipped });
     };
-    return html`<div class="confirm" role="group" aria-label="Skip this dose"
-        @keydown=${(ev: KeyboardEvent) => { if (ev.key === "Escape") close(); }}>
-      <div>Skip this dose today? Tick any you did take.</div>
+    return this.question("Skip this dose", html`<div>Skip this dose today? Tick any you did take.</div>
       <div class="checks">
         ${meds.map((med) => html`<label class="check"><input type="checkbox"
           .checked=${took.includes(med)}
@@ -921,8 +829,7 @@ export class HouseholdPillWatchPanel extends LitElement {
             : took.length === meds.length ? `Mark all ${word}`
             : `Mark ${took.length} ${word}, skip the rest`}</button>
         <button data-safe data-action="keep" @click=${close}>Keep dose</button>
-      </div>
-    </div>`;
+      </div>`);
   }
 
   private renderDose(s: any, now: number) {
@@ -1128,7 +1035,7 @@ export class HouseholdPillWatchPanel extends LitElement {
     const names = aToZ(allMedications(d.doses, d.medications, groups).map((m) => m.name));
     if (!groups.length) return names;
     return [
-      ...[...groups].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }))
+      ...[...groups].sort(byName((g) => g.name))
         .map((g) => ({ value: g.name, label: `${g.name} (group: ${g.meds.join(", ")})` })),
       ...names.map((n) => ({ value: n, label: n })),
     ];
@@ -1147,7 +1054,7 @@ export class HouseholdPillWatchPanel extends LitElement {
 
   private renderSchedule() {
     const d = this.detail;
-    const adding = this.editing?.kind === "dose" && this.editing.key === null;
+    const adding = this.isEditing("dose", null);
     const form = () => this.haForm(this.doseSchema(), this.form,
       (v) => (this.form = this.withAmounts(v, this.ownMeds(v))));
     return html`<div class="card">
@@ -1155,11 +1062,11 @@ export class HouseholdPillWatchPanel extends LitElement {
         // Shown by time, then name; "i" stays the dose's place in the saved list.
         ? d.doses.map((dose: any, i: number) => ({ dose, i }))
             .sort((a: any, b: any) => String(a.dose.time).localeCompare(String(b.dose.time))
-              || String(a.dose.meds).localeCompare(String(b.dose.meds), undefined, { sensitivity: "base" }))
+              || byName((x: any) => x.dose.meds)(a, b))
             .map(({ dose, i }: any) => {
             // "Take as needed" is set on the medication, not scheduled here.
             if (this.asNeededEntry(dose.meds) === dose) return nothing;
-            const open = this.editing?.kind === "dose" && this.editing.key === i;
+            const open = this.isEditing("dose", i);
             const time = dose.schedule_type === "prn" ? "" : wallTime(`T${dose.time}`, d.setup?.time_format);
             const inside = membersLine(String(dose.meds || ""), d.groups, resolveAmounts(dose, d.groups));
             return html`<div class="item">
@@ -1203,10 +1110,8 @@ export class HouseholdPillWatchPanel extends LitElement {
     const med = supply.supply_med;
     const amount = Number(this.refillAmount) || 0;
     const to = supply.supply_refill_add ? count + amount : amount;
-    const close = () => { this.confirming = ""; };
-    return html`<div class="confirm" role="group" aria-label="Refill ${med}"
-        @keydown=${(ev: KeyboardEvent) => { if (ev.key === "Escape") close(); }}>
-      <label class="field">How many did you get?
+    const close = this.closeQuestion;
+    return this.question(`Refill ${med}`, html`<label class="field">How many did you get?
         <input type="number" inputmode="decimal" min="0.25" step="0.25" .value=${String(this.refillAmount)}
           @input=${(ev: any) => { this.refillAmount = Number(ev.target.value); }}></label>
       <div class="meta">${supply.supply_refill_add ? "Added to what is left. " : ""}The count goes
@@ -1219,12 +1124,11 @@ export class HouseholdPillWatchPanel extends LitElement {
             const now = supply.supply_refill_add ? count + got : got;
             close();
             if (got <= 0) return;
-            await this.run(() => this.ws("supply/refill", { entry_id: this.detail.entry_id, med, amount: got }),
+            await this.run(() => this.call("supply/refill", { med, amount: got }),
               `${med} refilled: ${now}${unit} on hand`);
           }}>Refill</button>
         <button data-safe data-action="keep" @click=${close}>Cancel</button>
-      </div>
-    </div>`;
+      </div>`);
   }
 
   private renderSupplies() {
@@ -1235,7 +1139,7 @@ export class HouseholdPillWatchPanel extends LitElement {
     const onDose = new Set(doseMedications(d.doses, d.groups));
     const tracked = new Set((d.supplies || []).map((s: any) => s.supply_med));
     const untracked = aToZ(meds.filter((m) => !tracked.has(m)));
-    const adding = this.editing?.kind === "supply" && !this.editing.key;
+    const adding = this.isEditing("supply", null);
     const schema = [
       { name: "supply_med", required: true, selector: { select: { mode: "dropdown",
         options: this.editing?.key ? [this.editing.key] : untracked } } },
@@ -1251,14 +1155,13 @@ export class HouseholdPillWatchPanel extends LitElement {
     const form = () => this.haForm(schema, this.form, (v) => (this.form = v));
     return html`<div class="card">
       ${(d.supplies || []).length
-        ? [...d.supplies].sort((a: any, b: any) =>
-            String(a.supply_med).localeCompare(String(b.supply_med), undefined, { sensitivity: "base" })).map((s: any) => {
+        ? [...d.supplies].sort(byName((x: any) => x.supply_med)).map((s: any) => {
             const med = s.supply_med;
             const live = this.supplyLive(med);
             const count = live ? Number(live.state) : Number(s.supply_units);
             const low = count <= Number(s.supply_threshold);
             const unit = s.supply_unit ? ` ${s.supply_unit}` : "";
-            const open = this.editing?.kind === "supply" && this.editing.key === med;
+            const open = this.isEditing("supply", med);
             const asking = this.confirming === `refill:${med}`;
             const dates = [
               live?.attributes?.last_refill && `Refilled ${live.attributes.last_refill}`,
@@ -1311,9 +1214,9 @@ export class HouseholdPillWatchPanel extends LitElement {
     const d = this.detail;
     const details = new Map((d.medications || []).map((m: any) => [m.med_name, m]));
     const meds = allMedications(d.doses, d.medications, d.groups)
-      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+      .sort(byName((m) => m.name));
     const fields = ["full_name", "strength", "brand", "prescribed_for", "dosage"];
-    const adding = this.editing?.kind === "medication" && this.editing.key === null;
+    const adding = this.isEditing("medication", null);
     // Doctors already entered are offered, so a name is typed once.
     const doctors = [...new Set((d.medications || []).map((m: any) => String(m.prescriber || "").trim())
       .filter(Boolean))];
@@ -1338,7 +1241,7 @@ export class HouseholdPillWatchPanel extends LitElement {
         const m: any = details.get(name) || {};
         const line = [m.full_name, m.strength, m.brand, m.prescribed_for && `for ${m.prescribed_for}`, m.dosage,
           m.prescriber && `prescribed by ${m.prescriber}`].filter(Boolean).join(" · ");
-        const open = this.editing?.kind === "medication" && this.editing.key === name;
+        const open = this.isEditing("medication", name);
         return html`<div class="item">
           <div class="item-what">
             <span class="name">${name}<span class="meta">${line || "No details yet"}</span></span>
@@ -1371,7 +1274,7 @@ export class HouseholdPillWatchPanel extends LitElement {
   private renderGroups() {
     const d = this.detail;
     const groups: any[] = d.groups || [];
-    const adding = this.editing?.kind === "group" && this.editing.key === null;
+    const adding = this.isEditing("group", null);
     const names = aToZ(allMedications(d.doses, d.medications, groups).map((m) => m.name));
     const schema = (isNew: boolean) => [
       ...(isNew ? [{ name: "name", required: true, selector: { text: {} } }] : []),
@@ -1385,10 +1288,10 @@ export class HouseholdPillWatchPanel extends LitElement {
       <h3>Groups</h3>
       ${groups.length ? nothing : html`<div class="meta">A group is a named set of medications, like "Morning pills",
         with how many of each. Put the group on a dose and one tap marks them all.</div>`}
-      ${[...groups].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" })).map((g) => {
+      ${[...groups].sort(byName((x: any) => x.name)).map((g) => {
         const used = (d.doses || [])
           .filter((dose: any) => splitMedications(String(dose.meds || "")).includes(g.name)).length;
-        const open = this.editing?.kind === "group" && this.editing.key === g.name;
+        const open = this.isEditing("group", g.name);
         return html`<div class="item">
           <div class="item-what">
             <span class="name">${g.name}
@@ -1456,28 +1359,12 @@ export class HouseholdPillWatchPanel extends LitElement {
     </section>`;
   }
 
-  private deliverySchema(): any[] {
-    const delivery: any[] = [
-      { name: "delivery", required: true, selector: { select: { mode: "list", options: opts([
-        ["live", "On: send reminders to the phone"],
-        ["shadow", "Test mode: log reminders, send nothing"],
-        ["off", "Off: no reminders"],
-      ]) } } },
-      { name: "critical", selector: { boolean: {} } },
-    ];
-    return delivery;
-  }
-
   /** The optional watch. Wrist Assistant also lists the iPhone and its own
    * hub as devices: only a watch can be the watch. */
   private watchSchema(): any[] {
     if (!(this.hass.config?.components || []).includes("wrist_assistant")) return [];
     return [{ name: "watch_device",
       selector: { device: { filter: [{ integration: "wrist_assistant", model: "Apple Watch" }] } } }];
-  }
-
-  private watchLabel(): string {
-    return LABELS.watch_device;
   }
 
   /** Where reminders land: the phone (set in Setup, shown here so nobody takes
@@ -1517,7 +1404,6 @@ export class HouseholdPillWatchPanel extends LitElement {
   private renderAlerts() {
     const name = this.detail.patient;
     const set = (v: any) => (this.alertsForm = v);
-    const delivery = this.deliverySchema();
     const where = [
       { name: "alert_zones", selector: { entity: { domain: "zone", multiple: true } } },
       { name: "travel_miles", required: true, selector: NUM(5, 2000, 5) },
@@ -1529,7 +1415,7 @@ export class HouseholdPillWatchPanel extends LitElement {
     const stopping = this.detail.settings.delivery === "live" && this.alertsForm.delivery !== "live";
     const places: any[] = this.st(this.detail.entities?.alerts)?.attributes?.places || [];
     return html`<div class="card">
-      ${this.section("Delivery", "Whether reminders are sent, and how loudly.", delivery, this.alertsForm, set)}
+      ${this.section("Delivery", "Whether reminders are sent, and how loudly.", DELIVERY, this.alertsForm, set)}
       ${this.renderSendTo()}
       ${this.section("Where",
         `Reminders repeat while ${name} is at one of these places. Away from them there is one notice, and reminders start on return.`,
@@ -1551,7 +1437,7 @@ export class HouseholdPillWatchPanel extends LitElement {
               <span class="meta">saved ${String(p.added || "").slice(0, 10)}</span></span></div>
             ${this.confirming === `place:${i}`
               ? this.ask(`Stop reminders at ${p.name}?`, "Stop reminders here", "Keep",
-                  () => this.run(() => this.ws("place/remove", { entry_id: this.detail.entry_id, index: i }),
+                  () => this.run(() => this.call("place/remove", { index: i }),
                     `${p.name} removed`), true)
               : html`<div class="item-actions"><button data-action="remove-place" ?disabled=${this.busy}
                   aria-label="Remove ${p.name}" @click=${() => { this.confirming = `place:${i}`; }}>Remove</button></div>`}
@@ -1617,135 +1503,7 @@ export class HouseholdPillWatchPanel extends LitElement {
     </div>`;
   }
 
-  static styles = css`
-    :host {
-      display: block;
-      min-height: 100dvh;
-      background: var(--primary-background-color);
-      color: var(--primary-text-color);
-      font-family: var(--ha-font-family-body, var(--paper-font-body1_-_font-family, sans-serif));
-      font-size: 16px;
-      line-height: 1.4;
-      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-    }
-    .toolbar { display: flex; align-items: center; gap: 8px; padding: 4px 16px 4px 4px; min-height: 56px;
-      background: var(--app-header-background-color, var(--primary-color));
-      color: var(--app-header-text-color, var(--text-primary-color, #fff)); }
-    .toolbar h1 { margin: 0 0 0 8px; font-size: 20px; font-weight: 400; }
-    .toolbar .link { color: inherit; font-size: 14px; }
-    .spacer { flex: 1; }
-    .content { padding: 16px; max-width: 760px; margin: 0 auto; }
-    .card { background: var(--card-background-color); border-radius: var(--ha-card-border-radius, 12px);
-      box-shadow: var(--ha-card-box-shadow, 0 1px 3px rgba(0, 0, 0, 0.2)); padding: 16px; margin-bottom: 16px;
-      border: var(--ha-card-border-width, 0) solid var(--divider-color); }
-    h2 { font-size: 20px; font-weight: 400; }
-    h3 { margin: 0 0 4px; font-size: 16px; font-weight: 500; }
-    section { margin-bottom: 24px; }
-    .muted, .meta { color: var(--secondary-text-color); }
-    .meta { font-size: 14px; }
-    .name .meta { display: block; }
-
-    /* Rows: what it is, then what you can do. Stacked on a phone. */
-    .item { display: flex; flex-direction: column; gap: 12px; padding: 12px 0;
-      border-top: 1px solid var(--divider-color); }
-    .card > .item:first-child { border-top: 0; padding-top: 0; }
-    .item-what { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; align-items: start; }
-    .item-what .time { font-weight: 500; grid-column: 1; grid-row: 1; }
-    .item-what .chip { grid-column: 2; grid-row: 1; justify-self: end; }
-    .item-what .name { grid-column: 1 / -1; overflow-wrap: anywhere; }
-    .item-what .time:empty { display: none; }
-    .item-what .time:empty ~ .name, .item-what .name:first-child { grid-column: 1; grid-row: 1; }
-    .item-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-    .item-actions .grow { flex: 1; }
-    .item-actions.add, .form-actions { margin-top: 16px; }
-    .confirm { display: flex; flex-direction: column; gap: 12px; }
-    .confirm.guard { margin-top: 16px; }
-    .removal { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--divider-color); }
-    .editor { padding: 12px 0 16px; scroll-margin-top: 16px; }
-    .editor h3:focus { outline: none; }
-    .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0;
-      flex-wrap: wrap; }
-    .row .meta { display: block; }
-    @media (min-width: 600px) {
-      .item { flex-direction: row; align-items: center; }
-      .item-what { flex: 1; grid-template-columns: 84px minmax(0, 1fr) auto; align-items: center; }
-      .item-what .name { grid-column: 2; grid-row: 1; }
-      .item-what .chip { grid-column: 3; }
-      .item-what .time:empty ~ .name, .item-what .name:first-child { grid-column: 1 / span 2; }
-      .item-actions .grow { flex: none; }
-      .item > .confirm { flex: 1; }
-    }
-
-    /* Status chips: the label carries the meaning, the tint supports it. */
-    .chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-    .chip { font-size: 14px; padding: 2px 12px; border-radius: 999px; white-space: nowrap;
-      background: var(--secondary-background-color); }
-    .chip.given { background: color-mix(in srgb, var(--success-color, #43a047) 25%, transparent); }
-    .chip.due, .chip.nag { background: color-mix(in srgb, var(--warning-color, #ffa600) 30%, transparent); }
-    .chip.missed { background: color-mix(in srgb, var(--error-color, #db4437) 25%, transparent); }
-    .chip.upcoming, .chip.notice, .chip.travel { background: color-mix(in srgb, var(--info-color, #039be5) 20%, transparent); }
-
-    /* Reminder state and errors. */
-    .state-line { margin-bottom: 12px; font-size: 14px; color: var(--secondary-text-color); }
-    .clock { margin: -4px 0 12px; }
-    .strip { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; padding: 12px 16px;
-      margin-bottom: 16px; border-radius: 8px; }
-    .strip.warn { border: 1px solid var(--warning-color, #ffa600);
-      background: color-mix(in srgb, var(--warning-color, #ffa600) 30%, transparent); }
-    .strip.danger { border: 1px solid var(--error-color, #db4437);
-      background: color-mix(in srgb, var(--error-color, #db4437) 25%, transparent); }
-    .error { margin-top: 12px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--error-color, #db4437);
-      background: color-mix(in srgb, var(--error-color, #db4437) 25%, transparent); }
-    .empty { text-align: center; padding: 48px 16px; color: var(--secondary-text-color); }
-
-    /* People and pets. */
-    .list { padding: 0; overflow: hidden; }
-    .patient-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; width: 100%; min-height: 64px;
-      padding: 12px 16px; border: 0; border-radius: 0; border-top: 1px solid var(--divider-color);
-      text-align: left; }
-    .patient-row:first-child { border-top: 0; }
-    .patient-row .avatar { font-size: 24px; width: 32px; text-align: center; }
-    .patient-row .who { display: flex; flex-direction: column; flex: 1; min-width: 140px; }
-    .patient-row .chevron { color: var(--secondary-text-color); font-size: 24px; }
-    @media (max-width: 599px) {
-      .patient-row .chips { order: 3; flex-basis: 100%; padding-left: 44px; }
-    }
-
-    /* Tabs scroll sideways; the fade says there are more. */
-    .tabs { display: flex; gap: 4px; overflow-x: auto; margin-bottom: 16px; padding-right: 24px;
-      border-bottom: 1px solid var(--divider-color); scrollbar-width: none;
-      mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
-    .tab { flex: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 0 12px; }
-    .tab[aria-selected="true"] { border-bottom-color: var(--primary-color); font-weight: 500; }
-
-    /* Buttons: labels always in the text colour, so any theme stays readable. */
-    button { font: inherit; font-size: 16px; min-height: 44px; padding: 0 16px; border-radius: 8px; cursor: pointer;
-      color: var(--primary-text-color); background-color: transparent;
-      border: 1px solid color-mix(in srgb, var(--primary-text-color) 50%, transparent); }
-    button.primary { font-weight: 600; border: 2px solid var(--primary-color);
-      background-color: color-mix(in srgb, var(--primary-color) 22%, transparent); }
-    button.danger { border-color: var(--error-color, #db4437); }
-    button.quiet { border-color: transparent; text-decoration: underline; padding: 0 8px; }
-    button.icon { border: 0; color: inherit; font-size: 20px; min-width: 44px; padding: 0; }
-    button:hover:not(:disabled) { background-image: linear-gradient(
-      color-mix(in srgb, var(--primary-text-color) 6%, transparent),
-      color-mix(in srgb, var(--primary-text-color) 6%, transparent)); }
-    button:disabled { opacity: 0.5; cursor: default; }
-    button:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid var(--primary-color);
-      outline-offset: 2px; }
-    a { color: inherit; }
-    .checks { display: flex; flex-direction: column; }
-    .check { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
-    .check input { width: 24px; height: 24px; margin: 0; accent-color: var(--primary-color); }
-    .field { display: flex; flex-direction: column; gap: 4px; }
-    .field input { min-height: 44px; padding: 0 12px; border-radius: 8px; font: inherit; font-size: 16px;
-      max-width: 160px; border: 1px solid color-mix(in srgb, var(--primary-text-color) 50%, transparent);
-      background: var(--card-background-color); color: var(--primary-text-color); }
-    .field input:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
-    select { min-height: 44px; padding: 0 8px; border-radius: 8px; font: inherit; font-size: 16px;
-      border: 1px solid color-mix(in srgb, var(--primary-text-color) 50%, transparent);
-      background: var(--card-background-color); color: var(--primary-text-color); }
-  `;
+  static styles = styles;
 }
 
 // After an update Home Assistant loads the new script into tabs that are

@@ -15,11 +15,11 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .clock_runtime import entity_now, entity_tz
 from .const import (
+    device_info,
     CONF_DOSES,
     CONF_MEDS,
     CONF_PATIENT,
     CONF_TIME,
-    DOMAIN,
     is_due,
 )
 
@@ -51,11 +51,7 @@ class MedicationCalendar(CalendarEntity):
         self._patient = patient
         self._attr_name = "Medication"
         self._attr_unique_id = f"{entry.entry_id}_calendar"
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, entry.entry_id)},
-            "name": patient,
-            "manufacturer": "Household Pill Watch",
-        }
+        self._attr_device_info = device_info(entry.entry_id, patient)
 
     def _build_events(self, start: datetime, end: datetime) -> list[CalendarEvent]:
         """Dose events that overlap the [start, end) window."""

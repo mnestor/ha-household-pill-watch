@@ -29,6 +29,7 @@ from homeassistant.util import slugify
 
 from .clock_runtime import entity_local, entity_now, entity_track_patient_time
 from .const import (
+    device_info,
     CONF_DOSES,
     CONF_MEDS,
     CONF_NOTIFY,
@@ -40,7 +41,6 @@ from .const import (
     CONF_TIME,
     DEFAULT_PATIENT_TYPE,
     DEFAULT_RESET_TIME,
-    DOMAIN,
     EVENT_DOSE_LOGGED,
     PATIENT_ICONS,
     SCHEDULE_PRN,
@@ -174,11 +174,7 @@ class AllDosesGivenBinarySensor(_DoseLookupMixin, BinarySensorEntity):
         self._attr_name = "All doses given"
         self._attr_unique_id = f"{entry.entry_id}_all_doses_given"
         self._attr_icon = PATIENT_ICONS.get(patient_type, "mdi:check-all")
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, entry.entry_id)},
-            "name": patient,
-            "manufacturer": "Household Pill Watch",
-        }
+        self._attr_device_info = device_info(entry.entry_id, patient)
 
     @property
     def is_on(self) -> bool | None:
@@ -234,11 +230,7 @@ class NeedsAttentionBinarySensor(_DoseLookupMixin, BinarySensorEntity):
         self._reset_time = reset_time
         self._attr_name = "Needs attention"
         self._attr_unique_id = f"{entry.entry_id}_needs_attention"
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, entry.entry_id)},
-            "name": patient,
-            "manufacturer": "Household Pill Watch",
-        }
+        self._attr_device_info = device_info(entry.entry_id, patient)
 
     def _overdue(self) -> list:
         """This med-day's doses past their time + nag window and still not
@@ -337,11 +329,7 @@ class SuppliesLowBinarySensor(BinarySensorEntity):
         self._notify = notify_target
         self._attr_name = "Supplies low"
         self._attr_unique_id = f"{entry.entry_id}_supplies_low"
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, entry.entry_id)},
-            "name": patient,
-            "manufacturer": "Household Pill Watch",
-        }
+        self._attr_device_info = device_info(entry.entry_id, patient)
 
     def _supplies(self) -> list:
         """This patient's supply number entities."""
@@ -449,11 +437,7 @@ class DoseGuardBinarySensor(RestoreEntity, BinarySensorEntity):
         self._attr_unique_id = (
             f"{entry.entry_id}_doseguard_{slugify(time + '_' + meds)}"
         )
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, entry.entry_id)},
-            "name": patient,
-            "manufacturer": "Household Pill Watch",
-        }
+        self._attr_device_info = device_info(entry.entry_id, patient)
 
     def _period_key(self) -> str:
         return med_day(entity_now(self), self._reset_time).isoformat()

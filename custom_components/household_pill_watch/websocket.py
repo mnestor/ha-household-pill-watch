@@ -8,7 +8,6 @@ save to the patient's config entry options, and the patient reloads.
 
 from __future__ import annotations
 
-import re
 from typing import Any
 
 import voluptuous as vol
@@ -22,7 +21,6 @@ from .access import can_manage, manageable_entry_ids
 from .const import (
     CONF_AMOUNTS,
     CONF_ASK_UNITS,
-    CONF_CARETAKERS,
     CONF_DOSE_UNITS,
     CONF_DOSES,
     CONF_GROUP_MEDS,
@@ -37,22 +35,16 @@ from .const import (
     CONF_PATIENT,
     CONF_PATIENT_TYPE,
     CONF_PERSON,
-    CONF_PHONE_DEVICE,
-    CONF_RESET_TIME,
     CONF_SCHEDULE_TYPE,
     CONF_SUPPLIES,
     CONF_SUPPLY_COST,
     CONF_SUPPLY_MED,
     CONF_SUPPLY_REFILLS,
-    CONF_TIME_FORMAT,
     DEFAULT_NAG_INTERVAL,
     DEFAULT_NAG_MINUTES,
-    DEFAULT_RESET_TIME,
-    DEFAULT_TIME_FORMAT,
     DOMAIN,
     EVENT_SUPPLY_REFILL,
     SCHEDULE_RELATIVE,
-    expand_medications,
     split_medications,
 )
 from .edit_logic import (
@@ -62,6 +54,7 @@ from .edit_logic import (
     dose_key_exists,
     group_record,
     keep_unsent,
+    known_medications,
     medication_names,
     medication_record,
     rename_medication,
@@ -83,7 +76,6 @@ ERR_DUPLICATE = "duplicate"
 ERR_NO_LOCATION = "no_location"
 ERR_IN_USE = "in_use"
 _ENTRY = {vol.Required("entry_id"): str}
-_HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$")
 
 # Reminder timing a manager may change. Time format and the daily reset are
 # setup (administrators only): a misplaced reset can wipe a day's marks.
@@ -110,7 +102,6 @@ def async_register(hass: HomeAssistant) -> None:
         ws_medication_remove,
         ws_alerts_save,
         ws_setup_save,
-        ws_get_settings,
         ws_update_settings,
         ws_place_add,
         ws_place_remove,
@@ -150,7 +141,6 @@ def _summary(entry: ConfigEntry) -> dict[str, Any]:
         "patient": entry.data.get(CONF_PATIENT, entry.title),
         "patient_type": o.get(CONF_PATIENT_TYPE, "person"),
         "person": o.get(CONF_PERSON),
-        "caretakers": list(o.get(CONF_CARETAKERS) or []),
     }
 
 
@@ -161,10 +151,8 @@ _ROLES = {
     "time_zone": ("sensor", "_time_zone"),
     "skip_next": ("switch", "_skip_next"),
     "alert_to": ("select", "_alert_to"),
-    "phone": ("select", "_phone"),
     "whereabouts": ("select", "_whereabouts"),
     "remind_me_here": ("button", "_remind_me_here"),
-    "needs_attention": ("binary_sensor", "_needs_attention"),
 }
 
 
@@ -172,7 +160,7 @@ def _entities(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
     """This patient's entity ids by role, plus dose switches, skip and refill
     buttons and supply numbers, so the panel can show live state."""
     roles: dict[str, Any] = {role: None for role in _ROLES}
-    dose_switches, skip_buttons, refill_buttons, supplies = [], {}, {}, {}
+    dose_switches, supplies = [], {}
     by_rest: dict[str, str] = {}
     pauses: dict[str, str] = {}
     # An as-needed dose is logged with a button, not marked with its switch;
@@ -199,10 +187,6 @@ def _entities(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
         elif e.domain == "switch" and not rest.startswith("skip_next"):
             dose_switches.append(e.entity_id)
             by_rest[rest] = e.entity_id
-        elif e.domain == "button" and rest.startswith("skiptoday_"):
-            skip_buttons[rest.removeprefix("skiptoday_")] = e.entity_id
-        elif e.domain == "button" and rest.startswith("refill_"):
-            refill_buttons[rest.removeprefix("refill_")] = e.entity_id
         elif e.domain == "number" and rest.startswith("supply_"):
             supplies[rest.removeprefix("supply_")] = e.entity_id
     roles.update(
@@ -220,25 +204,10 @@ def _entities(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
                 for rest, pause in pauses.items()
                 if rest in by_rest
             },
-            "skip_buttons": skip_buttons,
-            "refill_buttons": refill_buttons,
             "supplies": supplies,
         }
     )
     return roles
-
-
-def _known_medications(options) -> set[str]:
-    """Every medication this person has, lower-cased: those with details,
-    those in a group, and those a dose names."""
-    groups = options.get(CONF_GROUPS)
-    names = {str(m.get(CONF_MED_NAME, "")) for m in options.get(CONF_MEDICATIONS) or []}
-    names |= {str(m) for g in groups or [] for m in g.get(CONF_GROUP_MEDS) or []}
-    for dose in options.get(CONF_DOSES) or []:
-        names |= set(
-            split_medications(expand_medications(str(dose.get(CONF_MEDS, "")), groups))
-        )
-    return {n.strip().lower() for n in names if n.strip()}
 
 
 def _invalid(connection, msg, message: str) -> None:
@@ -274,14 +243,11 @@ def ws_patient(hass, connection, msg) -> None:
         msg["id"],
         {
             **_summary(entry),
-            "phone_device": o.get(CONF_PHONE_DEVICE),
             "doses": list(o.get(CONF_DOSES) or []),
             "supplies": list(o.get(CONF_SUPPLIES) or []),
             "medications": list(o.get(CONF_MEDICATIONS) or []),
             "groups": list(o.get(CONF_GROUPS) or []),
             "reminder": {
-                CONF_TIME_FORMAT: o.get(CONF_TIME_FORMAT, DEFAULT_TIME_FORMAT),
-                CONF_RESET_TIME: o.get(CONF_RESET_TIME, DEFAULT_RESET_TIME),
                 CONF_NAG_MINUTES: o.get(CONF_NAG_MINUTES, DEFAULT_NAG_MINUTES),
                 CONF_NAG_INTERVAL: o.get(CONF_NAG_INTERVAL, DEFAULT_NAG_INTERVAL),
             },
@@ -385,7 +351,7 @@ def ws_supply_save(hass, connection, msg) -> None:
     med = str(raw.get(CONF_SUPPLY_MED, "")).strip()
     # A supply belongs to a medication on the list; doses use it up. It does
     # not need a dose yet, but the name has to be one this person has.
-    if med.lower() not in _known_medications(entry.options):
+    if med.lower() not in known_medications(entry.options):
         _invalid(connection, msg, "supply_med: add this medication to the list first")
         return
     try:
@@ -649,21 +615,6 @@ def ws_setup_save(hass, connection, msg) -> None:
     prune_feature_entities(hass, entry, old, options)
     _save(hass, entry, options)
     connection.send_result(msg["id"], current_setup(options))
-
-
-@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/settings/get"})
-@callback
-def ws_get_settings(hass, connection, msg) -> None:
-    """Alert, travel and pet-care settings of the patients this user manages."""
-    ids = manageable_entry_ids(hass, connection.user)
-    connection.send_result(
-        msg["id"],
-        [
-            {**_summary(e), "settings": current_settings(dict(e.options))}
-            for e in hass.config_entries.async_entries(DOMAIN)
-            if e.entry_id in ids
-        ],
-    )
 
 
 @websocket_api.websocket_command(
