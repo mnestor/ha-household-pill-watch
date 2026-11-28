@@ -235,6 +235,26 @@ describe("Pill Watch panel: schedule, supplies, medications", () => {
     expect(sent.at(-1).type).to.equal(`${API}/patient`); // reloaded after saving
   });
 
+  it("brings the form into view when Add or Edit opens it", async () => {
+    const seen: string[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) { seen.push(this.className); };
+    try {
+      const { el } = await one();
+      await goto(el, "medications");
+      seen.length = 0;
+      await click(el, "[data-action='add']");
+      expect(seen).to.include("editor");
+      expect(el.shadowRoot.activeElement).to.equal(q(el, ".editor h3"));
+      await click(el, "[data-action='cancel']");
+      seen.length = 0;
+      await click(el, "[data-action='edit']");
+      expect(seen).to.include("editor");
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
   it("edits a dose in place, by index", async () => {
     let saved: any;
     const { el } = await one({ [`${API}/dose/save`]: (m: any) => { saved = m; return {}; } });

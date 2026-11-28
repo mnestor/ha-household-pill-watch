@@ -167,6 +167,14 @@ export class HouseholdPillWatchPanel extends LitElement {
     if ((changed.has("confirming") && this.confirming) || (changed.has("leaving") && this.leaving)) {
       (this.shadowRoot?.querySelector("[data-safe]") as HTMLElement | null)?.focus();
     }
+    // Add and Edit open a form that may be below the fold: bring it into view
+    // and put focus on its heading.
+    if (changed.has("editing") && this.editing) {
+      const editor = this.shadowRoot?.querySelector(".editor") as HTMLElement | null;
+      const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      editor?.scrollIntoView?.({ behavior: calm ? "auto" : "smooth", block: "start" });
+      (editor?.querySelector("h3") as HTMLElement | null)?.focus({ preventScroll: true });
+    }
     if (changed.has("tab")) {
       (this.shadowRoot?.querySelector(".tab[aria-selected='true']") as HTMLElement | null)
         ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
@@ -952,7 +960,7 @@ export class HouseholdPillWatchPanel extends LitElement {
                     @click=${() => this.leave(() => this.editDose(i))}>Edit</button></div>`}
             </div>
             ${open
-              ? html`<div class="editor"><h3>Edit dose</h3>
+              ? html`<div class="editor"><h3 tabindex="-1">Edit dose</h3>
                   <div class="meta">Changing the time or the medications starts this dose's history again.</div>
                   ${form()}
                   ${this.formFooter("Save dose", () => this.saveDose(), this.cancelEdit)}
@@ -964,7 +972,7 @@ export class HouseholdPillWatchPanel extends LitElement {
           })
         : html`<div class="muted">No doses yet.</div>`}
       ${adding
-        ? html`<div class="editor"><h3>Add a dose</h3>${form()}
+        ? html`<div class="editor"><h3 tabindex="-1">Add a dose</h3>${form()}
             ${this.formFooter("Save dose", () => this.saveDose(), this.cancelEdit)}</div>`
         : html`<div class="item-actions add"><button class="primary" data-action="add"
             @click=${() => this.leave(() => this.editDose(null))}>Add a dose</button></div>`}
@@ -1023,7 +1031,7 @@ export class HouseholdPillWatchPanel extends LitElement {
                   </div>`}
             </div>
             ${open
-              ? html`<div class="editor"><h3>Edit supply</h3>${form()}
+              ? html`<div class="editor"><h3 tabindex="-1">Edit supply</h3>${form()}
                   ${this.formFooter("Save supply", () => this.saveSupply(), this.cancelEdit)}
                   ${this.removal("remove-supply", "Stop tracking this supply",
                     `Stop tracking the supply of ${med}?`, "Stop tracking", "Keep", () => this.deleteSupply(med))}
@@ -1033,7 +1041,7 @@ export class HouseholdPillWatchPanel extends LitElement {
         : html`<div class="muted">No supplies tracked yet.${meds.length
             ? "" : " Add a dose first: a supply belongs to a medication on the schedule."}</div>`}
       ${adding
-        ? html`<div class="editor"><h3>Track a supply</h3>${form()}
+        ? html`<div class="editor"><h3 tabindex="-1">Track a supply</h3>${form()}
             ${this.formFooter("Save supply", () => this.saveSupply(), this.cancelEdit)}</div>`
         : untracked.length
           ? html`<div class="item-actions add"><button class="primary" data-action="add"
@@ -1072,7 +1080,7 @@ export class HouseholdPillWatchPanel extends LitElement {
             @click=${() => this.leave(() => this.editMedication(name))}>Edit</button></div>`}
         </div>
         ${open
-          ? html`<div class="editor"><h3>Details</h3>${form()}
+          ? html`<div class="editor"><h3 tabindex="-1">Details</h3>${form()}
               ${this.formFooter("Save medication", () => this.saveMedication(), this.cancelEdit)}
               ${this.medicationRemoval(name, scheduled)}
             </div>`
@@ -1080,7 +1088,7 @@ export class HouseholdPillWatchPanel extends LitElement {
       })}
       ${meds.length ? nothing : html`<div class="muted">No medications yet.</div>`}
       ${adding
-        ? html`<div class="editor"><h3>Add a medication</h3>${form()}
+        ? html`<div class="editor"><h3 tabindex="-1">Add a medication</h3>${form()}
             ${this.formFooter("Save medication", () => this.saveMedication(), this.cancelEdit)}</div>`
         : html`<div class="item-actions add"><button class="primary" data-action="add"
             @click=${() => this.leave(() => this.editMedication(null))}>Add a medication</button></div>`}
@@ -1319,7 +1327,8 @@ export class HouseholdPillWatchPanel extends LitElement {
     .confirm { display: flex; flex-direction: column; gap: 12px; }
     .confirm.guard { margin-top: 16px; }
     .removal { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--divider-color); }
-    .editor { padding: 12px 0 16px; }
+    .editor { padding: 12px 0 16px; scroll-margin-top: 16px; }
+    .editor h3:focus { outline: none; }
     .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0;
       flex-wrap: wrap; }
     .row .meta { display: block; }

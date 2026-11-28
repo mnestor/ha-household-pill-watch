@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.1
+
+- Opening a form with Add or Edit scrolls it into view and moves focus to its heading.
+
 ## 0.10.0
 
 The panel redesigned for a phone (see DESIGN.md), plus fixes from review.
