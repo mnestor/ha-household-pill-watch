@@ -54,6 +54,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # Alerts (step 3): created before the platforms so the sensor platform can
     # attach its Alerts sensor, started after so the dose switches exist.
     alerts = PatientAlerts(hass, entry)
+    await alerts.async_load()
     hass.data.setdefault(DATA_ALERTS, {})[entry.entry_id] = alerts
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     alerts.start()
@@ -133,6 +134,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
     await _given_store(hass, entry.entry_id).async_remove()
     await _clock_store(hass, entry.entry_id).async_remove()
+    await Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.places").async_remove()
     registry = ir.async_get(hass)
     prefix = f"supply_no_dose_{entry.entry_id}_"
     for dom, issue_id in list(registry.issues):

@@ -22,6 +22,7 @@ from homeassistant.components.sensor import SensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, HomeAssistant, State, callback
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.event import (
     async_track_state_change_event,
     async_track_time_interval,
@@ -35,6 +36,9 @@ from .alert_logic import (
     Presence,
     closest_zone,
     decide,
+    distance_miles,
+    in_any_place,
+    prune_places,
 )
 from .const import (
     CONF_ALERT_ZONES,
@@ -45,7 +49,10 @@ from .const import (
     CONF_PATIENT,
     CONF_PERSON,
     CONF_PHONE_DEVICE,
+    CONF_TRAVEL_MILES,
     DEFAULT_ALERT_ZONES,
+    DEFAULT_PLACE_RADIUS_M,
+    DEFAULT_TRAVEL_MILES,
     DEFAULT_CRITICAL,
     DEFAULT_DELIVERY,
     DEFAULT_NAG_INTERVAL,
@@ -59,6 +66,7 @@ DATA_ALERTS = f"{DOMAIN}_alerts"
 EVENT_ALERT = f"{DOMAIN}_alert"
 ACTION_TAKEN = "HPW_TAKEN:"
 ACTION_SKIP = "HPW_SKIP:"
+ACTION_HERE = "HPW_HERE:"
 _TICK = timedelta(minutes=1)
 _RECENT = 20
 
@@ -82,6 +90,13 @@ class PatientAlerts:
         self.notify: str = str(opts.get(CONF_NOTIFY) or "").removeprefix("notify.")
         self.person: str | None = opts.get(CONF_PERSON)
         self.phone: str | None = opts.get(CONF_PHONE_DEVICE)
+        self.travel_miles: float = float(
+            opts.get(CONF_TRAVEL_MILES, DEFAULT_TRAVEL_MILES)
+        )
+        self.places: list[dict[str, Any]] = []
+        self._store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.places")
+        self._last_zone: tuple[str, float, float] | None = None
+        self._home_since: datetime | None = None
         self.recent: deque[dict[str, Any]] = deque(maxlen=_RECENT)
         self.sensor: SensorEntity | None = None
         self._states: dict[str, DoseAlertState | None] = {}
@@ -91,6 +106,14 @@ class PatientAlerts:
         self._unsubs: list = []
 
     # --- lifecycle --------------------------------------------------------------
+
+    async def async_load(self) -> None:
+        """Load saved temporary places (Remind me here) before starting."""
+        data = await self._store.async_load() or {}
+        self.places = list(data.get("places") or [])
+
+    def _save_places(self) -> None:
+        self.hass.async_create_task(self._store.async_save({"places": self.places}))
 
     @callback
     def start(self) -> None:
@@ -110,10 +133,14 @@ class PatientAlerts:
                     self.hass, self._dose_ids, self._on_dose_change
                 )
             )
-        if self.person:
+        watched = [self.person] if self.person else []
+        tracker = self._phone_tracker_id()
+        if tracker:
+            watched.append(tracker)
+        if watched:
             self._unsubs.append(
                 async_track_state_change_event(
-                    self.hass, [self.person], self._on_person_change
+                    self.hass, watched, self._on_person_change
                 )
             )
         self._unsubs.append(
@@ -131,8 +158,68 @@ class PatientAlerts:
     # --- presence -----------------------------------------------------------------
 
     def in_zone(self) -> bool:
-        """Is the patient in one of their alert zones? Unknown counts as yes, so
-        a presence glitch errs toward reminding rather than staying silent."""
+        """Is the patient in an alert zone or a saved temporary place?"""
+        return self._in_permanent_zone() or self._in_place() is not None
+
+    def _in_place(self) -> str | None:
+        lat, lon = self._phone_coords()
+        return in_any_place(lat, lon, self.places)
+
+    def _phone_coords(self) -> tuple[float | None, float | None]:
+        tracker = self._phone_tracker()
+        if tracker is None:
+            return None, None
+        return tracker.attributes.get("latitude"), tracker.attributes.get("longitude")
+
+    def _zone_coords(self, zone_id: str) -> tuple[str, float, float] | None:
+        z = self.hass.states.get(zone_id)
+        if z is None:
+            return None
+        lat, lon = z.attributes.get("latitude"), z.attributes.get("longitude")
+        if lat is None or lon is None:
+            return None
+        name = z.attributes.get("friendly_name") or zone_id.split(".", 1)[-1]
+        return name, float(lat), float(lon)
+
+    def _current_zone(self) -> tuple[str, float, float] | None:
+        """The permanent alert zone the patient is in, with its coordinates."""
+        if not self.person:
+            return None
+        state = self.hass.states.get(self.person)
+        if state is None:
+            return None
+        zones = state.attributes.get("in_zones")
+        if zones is None:
+            zones = ["zone.home"] if state.state == "home" else []
+        for zone_id in zones:
+            if zone_id in self.zones:
+                return self._zone_coords(zone_id)
+        return None
+
+    def miles_from_last_zone(self) -> float | None:
+        lat, lon = self._phone_coords()
+        last = self._last_zone or next(
+            (c for c in map(self._zone_coords, self.zones) if c), None
+        )
+        if lat is None or lon is None or last is None:
+            return None
+        return distance_miles(float(lat), float(lon), last[1], last[2])
+
+    def last_zone_name(self) -> str:
+        last = self._last_zone or next(
+            (c for c in map(self._zone_coords, self.zones) if c), None
+        )
+        return last[0] if last else "home"
+
+    def travelling(self) -> bool:
+        if self.in_zone():
+            return False
+        miles = self.miles_from_last_zone()
+        return miles is not None and miles > self.travel_miles
+
+    def _in_permanent_zone(self) -> bool:
+        """In one of the alert zones? Unknown counts as yes, so a presence
+        glitch errs toward reminding rather than staying silent."""
         if not self.person:
             return True
         state = self.hass.states.get(self.person)
@@ -160,14 +247,18 @@ class PatientAlerts:
             lon = tracker.attributes.get("longitude")
         return closest_zone(lat, lon, zones) or "home"
 
-    def _phone_tracker(self) -> State | None:
+    def _phone_tracker_id(self) -> str | None:
         if not self.phone:
             return None
         reg = er.async_get(self.hass)
         for e in er.async_entries_for_device(reg, self.phone):
             if e.domain == "device_tracker":
-                return self.hass.states.get(e.entity_id)
+                return e.entity_id
         return None
+
+    def _phone_tracker(self) -> State | None:
+        tracker = self._phone_tracker_id()
+        return self.hass.states.get(tracker) if tracker else None
 
     # --- evaluation ---------------------------------------------------------------
 
@@ -180,11 +271,23 @@ class PatientAlerts:
         self._evaluate()
 
     @callback
-    def _on_person_change(self, _event: Event) -> None:
+    def _on_person_change(self, _event: Event | None = None) -> None:
+        now = dt_util.now()
         now_in = self.in_zone()
         if now_in and not self._was_in_zone:
-            self._arrived_at = dt_util.now()
+            self._arrived_at = now
         self._was_in_zone = now_in
+        current = self._current_zone()
+        if current is not None:
+            self._last_zone = current
+            if self._home_since is None:
+                self._home_since = now
+        else:
+            self._home_since = None
+            place = self._in_place()
+            if place is not None:
+                lat, lon = self._phone_coords()
+                self._last_zone = (place, float(lat), float(lon))
         self._evaluate()
 
     @callback
@@ -192,7 +295,15 @@ class PatientAlerts:
         if self.delivery == DELIVERY_OFF:
             return
         now = dt_util.now()
-        presence = Presence(in_zone=self.in_zone(), arrived_at=self._arrived_at)
+        pruned = prune_places(self.places, self._home_since, now)
+        if pruned != self.places:
+            self.places = pruned
+            self._save_places()
+        presence = Presence(
+            in_zone=self.in_zone(),
+            arrived_at=self._arrived_at,
+            travelling=self.travelling(),
+        )
         for entity_id in self._dose_ids:
             state = self.hass.states.get(entity_id)
             if state is None or state.attributes.get("medications") is None:
@@ -259,6 +370,25 @@ class PatientAlerts:
             else:
                 data["push"] = {"interruption-level": "time-sensitive"}
             return {"title": f"💊 {meds}", "message": f"Due at {clock}.", "data": data}
+        if kind is Kind.TRAVEL:
+            miles = self.miles_from_last_zone() or 0
+            data["actions"] = [
+                *actions,
+                {
+                    "action": f"{ACTION_HERE}{self.entry.entry_id}",
+                    "title": "Remind me here",
+                },
+            ]
+            data["push"] = {"interruption-level": "time-sensitive"}
+            return {
+                "title": f"💊 {meds}",
+                "message": (
+                    f"Due at {clock}. You're {miles:.0f} mi from "
+                    f"{self.last_zone_name()}. Travelling? Tap Remind me here "
+                    "to get alerts at this spot."
+                ),
+                "data": data,
+            }
         if kind is Kind.NOTICE:
             data["actions"] = actions
             data["push"] = {"interruption-level": "active"}
@@ -280,6 +410,9 @@ class PatientAlerts:
     @callback
     def _on_action(self, event: Event) -> None:
         action = str(event.data.get("action") or "")
+        if action == f"{ACTION_HERE}{self.entry.entry_id}":
+            self.add_place_here()
+            return
         for prefix in (ACTION_TAKEN, ACTION_SKIP):
             if action.startswith(prefix):
                 entity_id = action[len(prefix) :]
@@ -295,6 +428,26 @@ class PatientAlerts:
                     )
                 )
                 return
+
+    @callback
+    def add_place_here(self) -> None:
+        """Save the phone's current position as a temporary alert place."""
+        lat, lon = self._phone_coords()
+        if lat is None or lon is None:
+            return
+        self.places.append(
+            {
+                "name": f"Trip spot {len(self.places) + 1}",
+                "latitude": float(lat),
+                "longitude": float(lon),
+                "radius": DEFAULT_PLACE_RADIUS_M,
+                "added": dt_util.now().isoformat(timespec="seconds"),
+            }
+        )
+        self._save_places()
+        self._on_person_change()
+        if self.sensor is not None and self.sensor.hass is not None:
+            self.sensor.async_write_ha_state()
 
 
 class PatientAlertsSensor(SensorEntity):
@@ -333,4 +486,11 @@ class PatientAlertsSensor(SensorEntity):
             "alert_zones": self._alerts.zones,
             "critical": self._alerts.critical,
             "recent": list(self._alerts.recent),
+            "travelling": self._alerts.travelling(),
+            "miles_from_last_zone": (
+                round(m)
+                if (m := self._alerts.miles_from_last_zone()) is not None
+                else None
+            ),
+            "places": self._alerts.places,
         }

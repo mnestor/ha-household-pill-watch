@@ -21,6 +21,7 @@ class Kind(Enum):
     NAG = "nag"  # critical reminder (in an alert zone)
     NOTICE = "notice"  # one non-critical "will remind you when you're back"
     MISSED = "missed"  # one notice that the deadline passed
+    TRAVEL = "travel"  # away notice when far from every zone: "travelling?"
     CLEAR = "clear"  # remove the notification that is showing
 
 
@@ -37,6 +38,7 @@ class DoseAlertInput:
 class Presence:
     in_zone: bool
     arrived_at: datetime | None  # when they last entered an alert zone
+    travelling: bool = False  # out of zone and beyond the travel distance
 
 
 @dataclass(frozen=True)
@@ -94,8 +96,49 @@ def decide(
         return Kind.NONE, state
 
     if not state.alerted:
-        return Kind.NOTICE, replace(state, alerted=True, active=True)
+        kind = Kind.TRAVEL if presence.travelling else Kind.NOTICE
+        return kind, replace(state, alerted=True, active=True)
     return Kind.NONE, state
+
+
+_EARTH_MILES = 3958.8
+
+
+def _haversine(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Central angle between two points, in radians."""
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = p2 - p1, math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * math.asin(math.sqrt(a))
+
+
+def distance_miles(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    return _haversine(lat1, lon1, lat2, lon2) * _EARTH_MILES
+
+
+def in_any_place(
+    lat: float | None, lon: float | None, places: list[dict]
+) -> str | None:
+    """Name of the temporary place (center + radius in metres) the point is in."""
+    if lat is None or lon is None:
+        return None
+    for place in places:
+        metres = (
+            distance_miles(lat, lon, place["latitude"], place["longitude"]) * 1609.344
+        )
+        if metres <= float(place.get("radius", 150)):
+            return str(place.get("name") or "Here")
+    return None
+
+
+def prune_places(
+    places: list[dict], home_since: datetime | None, now: datetime
+) -> list[dict]:
+    """Temporary places expire once the patient has been in a permanent alert
+    zone for a day (the trip is over)."""
+    if home_since is not None and now - home_since >= timedelta(hours=24):
+        return []
+    return places
 
 
 def closest_zone(
@@ -110,11 +153,4 @@ def closest_zone(
     if lat is None or lon is None:
         return zones[0][0]
 
-    def dist(zone: tuple[str, float, float]) -> float:
-        _, zlat, zlon = zone
-        p1, p2 = math.radians(lat), math.radians(zlat)
-        dp, dl = p2 - p1, math.radians(zlon - lon)
-        a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
-        return 2 * math.asin(math.sqrt(a))
-
-    return min(zones, key=dist)[0]
+    return min(zones, key=lambda z: _haversine(lat, lon, z[1], z[2]))[0]

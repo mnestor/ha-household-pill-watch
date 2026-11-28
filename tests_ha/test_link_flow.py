@@ -148,10 +148,12 @@ async def test_options_alerts_step_saves_zones_delivery_critical(
             "alert_zones": ["zone.home", "zone.ocean_tower"],
             "delivery": "live",
             "critical": False,
+            "travel_miles": 120,
         },
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options["alert_zones"] == ["zone.home", "zone.ocean_tower"]
     assert entry.options["delivery"] == "live"
     assert entry.options["critical"] is False
+    assert entry.options["travel_miles"] == 120
     assert entry.options["doses"] == []

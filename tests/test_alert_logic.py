@@ -176,3 +176,57 @@ def test_closest_zone_without_location_uses_first_zone():
 
 def test_closest_zone_without_zones():
     assert al.closest_zone(39.0, -77.0, []) is None
+
+
+# --- travel (step 4) ----------------------------------------------------------------
+
+
+def test_distance_miles_home_to_ocean_city():
+    miles = al.distance_miles(39.1339, -77.2011, 38.3366, -75.0849)
+    assert 125 < miles < 135
+
+
+def test_distance_miles_zero():
+    assert al.distance_miles(39.0, -77.0, 39.0, -77.0) == 0
+
+
+def test_in_any_place_inside_radius():
+    places = [
+        {"name": "Hotel", "latitude": 35.6870, "longitude": -105.9378, "radius": 150}
+    ]
+    assert al.in_any_place(35.6875, -105.9380, places) == "Hotel"
+
+
+def test_in_any_place_outside_radius():
+    places = [
+        {"name": "Hotel", "latitude": 35.6870, "longitude": -105.9378, "radius": 150}
+    ]
+    assert al.in_any_place(35.70, -105.95, places) is None
+
+
+def test_in_any_place_without_location():
+    assert (
+        al.in_any_place(None, None, [{"latitude": 1, "longitude": 1, "radius": 1}])
+        is None
+    )
+
+
+def test_prune_places_after_a_day_home():
+    places = [{"name": "Hotel", "latitude": 1, "longitude": 1, "radius": 150}]
+    assert (
+        al.prune_places(places, home_since=at(8), now=at(8) + timedelta(hours=24)) == []
+    )
+
+
+def test_prune_places_keeps_them_while_travelling_or_briefly_home():
+    places = [{"name": "Hotel", "latitude": 1, "longitude": 1, "radius": 150}]
+    assert al.prune_places(places, home_since=None, now=at(8)) == places
+    assert al.prune_places(places, home_since=at(8), now=at(20)) == places
+
+
+def test_travelling_away_gets_the_travel_prompt_instead_of_the_notice():
+    trip = al.Presence(in_zone=False, arrived_at=None, travelling=True)
+    assert run([(at(20, 0), dose(), trip), (at(20, 30), dose(), trip)]) == [
+        K.TRAVEL,
+        K.NONE,
+    ]

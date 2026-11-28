@@ -287,7 +287,8 @@
         "data": {
           "alert_zones": "Alert zones",
           "delivery": "Delivery",
-          "critical": "Critical alerts"
+          "critical": "Critical alerts",
+          "travel_miles": "Travel distance (ask \"travelling?\" beyond this)"
         }
       }
     }

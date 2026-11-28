@@ -48,8 +48,10 @@ from .const import (
     CONF_ALERT_ZONES,
     CONF_CRITICAL,
     CONF_DELIVERY,
+    CONF_TRAVEL_MILES,
     DEFAULT_ALERT_ZONES,
     DEFAULT_CRITICAL,
+    DEFAULT_TRAVEL_MILES,
     DEFAULT_DELIVERY,
     DELIVERY_LIVE,
     DELIVERY_OFF,
@@ -503,6 +505,9 @@ class MedicationReminderOptionsFlow(config_entries.OptionsFlow):
             )
             options[CONF_DELIVERY] = user_input[CONF_DELIVERY]
             options[CONF_CRITICAL] = bool(user_input[CONF_CRITICAL])
+            options[CONF_TRAVEL_MILES] = int(
+                user_input.get(CONF_TRAVEL_MILES, DEFAULT_TRAVEL_MILES)
+            )
             return self.async_create_entry(title="", data=options)
         schema = vol.Schema(
             {
@@ -524,6 +529,18 @@ class MedicationReminderOptionsFlow(config_entries.OptionsFlow):
                 vol.Required(
                     CONF_CRITICAL, default=opts.get(CONF_CRITICAL, DEFAULT_CRITICAL)
                 ): bool,
+                vol.Required(
+                    CONF_TRAVEL_MILES,
+                    default=opts.get(CONF_TRAVEL_MILES, DEFAULT_TRAVEL_MILES),
+                ): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=5,
+                        max=2000,
+                        step=5,
+                        unit_of_measurement="mi",
+                        mode=selector.NumberSelectorMode.BOX,
+                    )
+                ),
             }
         )
         return self.async_show_form(step_id="alerts", data_schema=schema)

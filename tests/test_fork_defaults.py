@@ -19,3 +19,8 @@ def test_latest_dose_window_defaults_to_four_hours():
     # the dose is missed. Mike's household default is 4 hours (upstream: 45 min).
     # Existing patients keep the value stored in their options.
     assert const.DEFAULT_NAG_MINUTES == 240
+
+
+def test_nag_interval_defaults_to_ten_minutes():
+    # Matches the household's previous reminder automation (every 10 minutes).
+    assert const.DEFAULT_NAG_INTERVAL == 10

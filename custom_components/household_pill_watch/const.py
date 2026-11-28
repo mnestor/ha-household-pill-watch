@@ -49,6 +49,11 @@ DELIVERY_LIVE = "live"
 DEFAULT_ALERT_ZONES = ["zone.home"]
 DEFAULT_DELIVERY = DELIVERY_SHADOW
 DEFAULT_CRITICAL = True
+# Travel (step 4): a due dose more than this far from the last alert zone sends
+# the "travelling?" prompt with Remind me here.
+CONF_TRAVEL_MILES = "travel_miles"
+DEFAULT_TRAVEL_MILES = 75
+DEFAULT_PLACE_RADIUS_M = 150
 CONF_RESET_TIME = "reset_time"
 CONF_NAG_MINUTES = "nag_minutes"
 CONF_NAG_INTERVAL = "nag_interval"
@@ -140,7 +145,7 @@ DEFAULT_RELATIVE_OFFSET_HOURS = 6.0
 DEFAULT_RELATIVE_COUNT = 2
 DEFAULT_RESET_TIME = "00:01:00"
 DEFAULT_NAG_MINUTES = 240  # fork: latest-dose window, 4 hours (upstream 45)
-DEFAULT_NAG_INTERVAL = 15
+DEFAULT_NAG_INTERVAL = 10  # minutes between nags (upstream 15)
 DEFAULT_TIME_FORMAT = "12h"
 DEFAULT_SKIP_BUTTONS = False
 DEFAULT_PLAN_VIEW = False
