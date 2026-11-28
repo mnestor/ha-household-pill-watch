@@ -50,6 +50,7 @@ from .const import (
     CONF_CARETAKERS,
     CONF_CRITICAL,
     CONF_DELIVERY,
+    CONF_HIDE_NAMES,
     CONF_NAG_INTERVAL,
     CONF_NAG_MINUTES,
     CONF_NOTIFY,
@@ -64,6 +65,7 @@ from .const import (
     DEFAULT_TRAVEL_MILES,
     DEFAULT_CRITICAL,
     DEFAULT_DELIVERY,
+    DEFAULT_HIDE_NAMES,
     DEFAULT_NAG_INTERVAL,
     DEFAULT_NAG_MINUTES,
     DEFAULT_PATIENT_TYPE,
@@ -132,6 +134,7 @@ class PatientAlerts:
         self.delivery: str = opts.get(CONF_DELIVERY, DEFAULT_DELIVERY)
         self.zones: list[str] = list(opts.get(CONF_ALERT_ZONES) or DEFAULT_ALERT_ZONES)
         self.critical: bool = bool(opts.get(CONF_CRITICAL, DEFAULT_CRITICAL))
+        self.hide_names: bool = bool(opts.get(CONF_HIDE_NAMES, DEFAULT_HIDE_NAMES))
         self.interval: int = int(opts.get(CONF_NAG_INTERVAL, DEFAULT_NAG_INTERVAL))
         self.window: int = int(opts.get(CONF_NAG_MINUTES, DEFAULT_NAG_MINUTES))
         self.notify: str = notify_name(opts.get(CONF_NOTIFY))
@@ -589,13 +592,19 @@ class PatientAlerts:
         if kind is Kind.CLEAR:
             return {"message": "clear_notification", "data": {"tag": tag}}
         attrs = dose.attributes
+        when = _parse(attrs.get("scheduled_at")) or _parse(attrs.get("due_at"))
+        fmt = "%H:%M" if attrs.get("time_format") == "24h" else "%-I:%M %p"
+        clock = when.strftime(fmt) if when else str(attrs.get("dose_time", ""))
         meds = attrs.get("medications") or "Your pills"
         # Anyone alerted for somebody else (a pet's caretakers, a notify group)
         # needs to see whose dose it is; a linked person alerts only themselves.
         who = meds if self.person else f"{self.patient}: {meds}"
-        when = _parse(attrs.get("scheduled_at")) or _parse(attrs.get("due_at"))
-        fmt = "%H:%M" if attrs.get("time_format") == "24h" else "%-I:%M %p"
-        clock = when.strftime(fmt) if when else str(attrs.get("dose_time", ""))
+        head = who
+        if self.hide_names:
+            # A lock screen others can read: the dose goes by its time.
+            label = f"{clock} dose".strip()
+            who = f"your {label}" if self.person else f"{self.patient}: {label}"
+            head = f"Time for {who}" if self.person else who
         link = f"/{PANEL_URL}?entry={self.entry.entry_id}"
         data: dict[str, Any] = {
             "tag": tag,
@@ -618,7 +627,7 @@ class PatientAlerts:
             else:
                 data["push"] = {"interruption-level": "time-sensitive"}
             return {
-                "title": f"💊 {who}",
+                "title": f"💊 {head}",
                 "message": self._nag_text(clock, when, attrs, fmt),
                 "data": data,
             }
@@ -631,7 +640,7 @@ class PatientAlerts:
             ]
             data["push"] = {"interruption-level": "time-sensitive"}
             return {
-                "title": f"💊 {who}",
+                "title": f"💊 {head}",
                 "message": (
                     f"Due at {clock}. Everyone is away: is {self.patient} with "
                     "you, or boarded?"
@@ -649,7 +658,7 @@ class PatientAlerts:
             ]
             data["push"] = {"interruption-level": "time-sensitive"}
             return {
-                "title": f"💊 {who}",
+                "title": f"💊 {head}",
                 "message": (
                     f"Due at {clock}. You're {miles:.0f} mi from "
                     f"{self.last_zone_name()}. Travelling? Tap Remind me here "
@@ -662,7 +671,7 @@ class PatientAlerts:
             data["push"] = {"interruption-level": "active"}
             where = zone or "home"
             return {
-                "title": f"💊 {who}",
+                "title": f"💊 {head}",
                 "message": f"Due at {clock}. I'll remind you when you're back at {where}.",
                 "data": data,
             }

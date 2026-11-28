@@ -67,12 +67,12 @@ export const DETAIL = {
   groups: [] as any[],
   reminder: { nag_minutes: 240, nag_interval: 10 },
   settings: {
-    delivery: "shadow", critical: true, travel_miles: 75, alert_zones: ["zone.home"],
+    delivery: "shadow", critical: true, hide_names: false, travel_miles: 75, alert_zones: ["zone.home"],
     watch_device: null, caretakers: [], travels_with: null,
   },
   setup: {
     patient_type: "person", notify: "mobile_app_sonia_iphone", 
-    pause_switches: false, streak: false, time_format: "12h", reset_time: "00:01",
+    pause_switches: false, streak: false, voice_assistants: false, time_format: "12h", reset_time: "00:01",
   },
   notify_services: ["mobile_app_sonia_iphone"],
 };

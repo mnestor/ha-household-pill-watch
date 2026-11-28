@@ -25,6 +25,7 @@ from .alerts import DATA_ALERTS, PatientAlerts, DATA_MEMORY
 from .edit_logic import ensure_dose_ids, known_medications
 from .entity_cleanup import remove_unprovided_entities
 from .panel import async_register_panel, async_remove_panel_if_unused
+from .voice import apply_voice_exposure
 from .websocket import async_register as websocket_register
 from .clock_runtime import DATA_CLOCKS, async_notify_zone_change
 from .const import (
@@ -82,6 +83,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # Whatever is no longer provided (a deleted dose, an extra switched off, a
     # feature a newer version dropped) leaves the registry here.
     remove_unprovided_entities(hass, entry, PLATFORMS)
+    apply_voice_exposure(hass, entry)
     alerts.start()
     entry.async_on_unload(alerts.stop)
     if "frontend" in hass.config.components and getattr(hass, "http", None):

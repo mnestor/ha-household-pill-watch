@@ -11,6 +11,7 @@ from typing import Any
 import voluptuous as vol
 from homeassistant.helpers import config_validation as cv
 
+from .validation import MAX_ID
 from .const import (
     PATIENT_TYPES,
     notify_name,
@@ -19,6 +20,7 @@ from .const import (
     CONF_CARETAKERS,
     CONF_CRITICAL,
     CONF_DELIVERY,
+    CONF_HIDE_NAMES,
     CONF_NOTIFY,
     CONF_PATIENT_TYPE,
     CONF_PAUSE_SWITCHES,
@@ -27,16 +29,19 @@ from .const import (
     CONF_TIME_FORMAT,
     CONF_TRAVEL_MILES,
     CONF_TRAVELS_WITH,
+    CONF_VOICE,
     CONF_WATCH_DEVICE,
     DEFAULT_ALERT_ZONES,
     DEFAULT_CRITICAL,
     DEFAULT_DELIVERY,
+    DEFAULT_HIDE_NAMES,
     DEFAULT_PATIENT_TYPE,
     DEFAULT_PAUSE_SWITCHES,
     DEFAULT_RESET_TIME,
     DEFAULT_STREAK,
     DEFAULT_TIME_FORMAT,
     DEFAULT_TRAVEL_MILES,
+    DEFAULT_VOICE,
     DELIVERY_LIVE,
     DELIVERY_OFF,
     DELIVERY_SHADOW,
@@ -44,6 +49,14 @@ from .const import (
 
 # Keys removed from options when set to None / empty (they are optional).
 _OPTIONAL = (CONF_WATCH_DEVICE, CONF_CARETAKERS, CONF_TRAVELS_WITH)
+# Settings only an administrator may change: a caretaker manages the person or
+# pet and gets their reminders, so choosing caretakers grants and revokes both.
+ADMIN_SETTINGS = frozenset({CONF_CARETAKERS, CONF_TRAVELS_WITH})
+
+
+def _entity(domain: str):
+    return vol.All(str, vol.Length(max=MAX_ID), cv.entity_domain(domain))
+
 
 SETTINGS_SCHEMA = vol.Schema(
     {
@@ -51,15 +64,20 @@ SETTINGS_SCHEMA = vol.Schema(
             [DELIVERY_OFF, DELIVERY_SHADOW, DELIVERY_LIVE]
         ),
         vol.Optional(CONF_CRITICAL): cv.boolean,
+        vol.Optional(CONF_HIDE_NAMES): cv.boolean,
         vol.Optional(CONF_TRAVEL_MILES): vol.All(
             vol.Coerce(int), vol.Range(min=5, max=2000)
         ),
         vol.Optional(CONF_ALERT_ZONES): vol.All(
-            [cv.entity_domain("zone")], vol.Length(min=1)
+            [_entity("zone")], vol.Length(min=1, max=50)
         ),
-        vol.Optional(CONF_WATCH_DEVICE): vol.Any(None, cv.string),
-        vol.Optional(CONF_CARETAKERS): vol.Any(None, [cv.entity_domain("person")]),
-        vol.Optional(CONF_TRAVELS_WITH): vol.Any(None, cv.entity_domain("person")),
+        vol.Optional(CONF_WATCH_DEVICE): vol.Any(
+            None, vol.All(str, vol.Length(max=MAX_ID))
+        ),
+        vol.Optional(CONF_CARETAKERS): vol.Any(
+            None, vol.All([_entity("person")], vol.Length(max=20))
+        ),
+        vol.Optional(CONF_TRAVELS_WITH): vol.Any(None, _entity("person")),
     },
     extra=vol.PREVENT_EXTRA,
 )
@@ -70,6 +88,7 @@ def current_settings(options: dict[str, Any]) -> dict[str, Any]:
     return {
         CONF_DELIVERY: options.get(CONF_DELIVERY, DEFAULT_DELIVERY),
         CONF_CRITICAL: bool(options.get(CONF_CRITICAL, DEFAULT_CRITICAL)),
+        CONF_HIDE_NAMES: bool(options.get(CONF_HIDE_NAMES, DEFAULT_HIDE_NAMES)),
         CONF_TRAVEL_MILES: int(options.get(CONF_TRAVEL_MILES, DEFAULT_TRAVEL_MILES)),
         CONF_ALERT_ZONES: list(options.get(CONF_ALERT_ZONES) or DEFAULT_ALERT_ZONES),
         CONF_WATCH_DEVICE: options.get(CONF_WATCH_DEVICE),
@@ -95,13 +114,14 @@ def apply_settings(options: dict[str, Any], changes: dict[str, Any]) -> dict[str
 _FEATURES = {
     CONF_PAUSE_SWITCHES: DEFAULT_PAUSE_SWITCHES,
     CONF_STREAK: DEFAULT_STREAK,
+    CONF_VOICE: DEFAULT_VOICE,
 }
 
 SETUP_SCHEMA = vol.Schema(
     {
         vol.Optional(CONF_PATIENT_TYPE): vol.In(list(PATIENT_TYPES)),
         # May be empty: caretakers, when set, get the reminders instead.
-        vol.Optional(CONF_NOTIFY): cv.string,
+        vol.Optional(CONF_NOTIFY): vol.All(str, vol.Length(max=MAX_ID)),
         **{vol.Optional(key): cv.boolean for key in _FEATURES},
         vol.Optional(CONF_TIME_FORMAT): vol.In(["12h", "24h"]),
         vol.Optional(CONF_RESET_TIME): vol.Match(TIME_PATTERN),

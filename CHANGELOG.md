@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.16.0
+
+Security hardening, from an audit of the whole integration.
+
+- **Voice assistants see nothing unless you say so.** Home Assistant exposes every new switch to Assist, Alexa and Google, so "turn on all the switches" could mark a dose taken. Now nothing of a person or pet is exposed. Setup has a new switch for administrators, "Let voice assistants mark doses", off by default; on, it exposes that person's dose switches (a dose that holds a group is one switch) and nothing else. Each entity is set once, so a choice you make afterwards on Home Assistant's own Expose page is kept. **On upgrade, dose switches you used by voice stop being available until you turn this on.** HomeKit Bridge, and Alexa or Google configured in YAML, keep their own lists and are not changed.
+- **The panel's API refuses bad input.** Anyone who may manage a person can send its commands without the panel's forms. Every value is now checked for type, range and length before anything is saved: a number too large for Home Assistant to store (which stopped all config entries from saving), a name of thousands of characters, text where a list belongs. Unknown fields are dropped. One person or pet can hold at most 100 doses, 200 medications, 50 groups and 200 supplies. A new medication's name cannot contain a comma, & or +, as a renamed one already could not.
+- **Only an administrator chooses caretakers.** A caretaker manages the person or pet and gets their reminders, so changing the list (or "Travels with") grants and revokes both. A caretaker who is not an administrator sees the list on the Pet care / Caretakers tab and can still set Whereabouts.
+- **Reminders can leave medication names out.** New on the Alerts tab: "Hide medication names in reminders", off by default. On, a reminder says "Time for your 8:00 AM dose" and a missed one "Missed: your 8:00 AM dose", for a lock screen others can read.
+- **Diagnostics name nobody.** The downloadable diagnostics no longer contain the names of people, pets, phones, places or doctors, free-text details, or entity ids. Medications and groups appear as `medication_1`, `group_1`, so the shape of a schedule can still be read in a bug report.
+- The `mark_given` service's `units` must be a real number: text, "nan" or infinity is ignored instead of emptying the supply.
+- Development: the panel's browser test tools are upgraded, which clears every `npm audit` advisory. They never ship; the built panel is byte-for-byte the same.
+
 ## 0.15.2
 
 - The integration manifest declares its category, Health & wellbeing (`health_wellbeing`), which the Marketplace check asks for.

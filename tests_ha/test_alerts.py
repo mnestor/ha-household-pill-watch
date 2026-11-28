@@ -354,3 +354,24 @@ async def test_snooze_quiets_the_reminder_until_it_ends(
     assert len(_nags(sent)) == 1, "quiet while snoozed"
     await _tick(hass, freezer, "2026-11-28 20:31:30-05:00")
     assert len(_nags(sent)) == 2, "and back once the snooze ends"
+
+
+async def test_reminders_can_leave_the_medication_names_out(
+    hass: HomeAssistant, freezer
+) -> None:
+    sent = async_mock_service(hass, "notify", "mobile_app_mike_iphone")
+    entry = await _setup(hass, freezer, "live")
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, "hide_names": True}
+    )
+    await hass.async_block_till_done()
+    await _tick(hass, freezer, "2026-11-28 20:00:30-05:00")
+    assert len(sent) == 1
+    shown = f"{sent[0].data['title']} {sent[0].data['message']}"
+    assert "Evening pills" not in shown
+    assert sent[0].data["title"] == "💊 Time for your 8:00 PM dose"
+    # Missed says which dose by its time, still without the names.
+    await _tick(hass, freezer, "2026-11-29 00:00:30-05:00")
+    missed = sent[-1].data
+    assert missed["title"] == "Missed: your 8:00 PM dose"
+    assert "Evening pills" not in missed["message"]

@@ -375,7 +375,7 @@ describe("Pill Watch panel: tabs", () => {
   it("lets several caretakers be chosen, and says what a caretaker gets", async () => {
     let saved: any;
     const { el } = await one({ [`${API}/settings/update`]: (m: any) => { saved = m; return {}; } },
-      sonaStates(), undefined, { ...DETAIL, person: null });
+      sonaStates(), ADMIN, { ...DETAIL, person: null });
     await goto(el, "pet");
     const field = q(el, "ha-form").schema.find((f: any) => f.name === "caretakers");
     expect(field.selector).to.deep.equal({ entity: { domain: "person", multiple: true } });
@@ -383,6 +383,27 @@ describe("Pill Watch panel: tabs", () => {
     el.petForm = { ...el.petForm, caretakers: ["person.mike", "person.sonia"] };
     await el.savePetCare();
     expect(saved.settings.caretakers).to.deep.equal(["person.mike", "person.sonia"]);
+  });
+
+  it("shows a caretaker who is not an administrator the list, with nothing to change in it", async () => {
+    const states: any = sonaStates();
+    states["person.mike"] = { state: "home", attributes: { friendly_name: "Mike Nestor" } };
+    states["select.whiskers_whereabouts"] = { state: "home", attributes: { options: ["home", "travelling", "boarded"] } };
+    const detail = { ...DETAIL, patient_type: "cat", person: null,
+      settings: { ...DETAIL.settings, caretakers: ["person.mike", "person.gone"] },
+      entities: { ...DETAIL.entities, whereabouts: "select.whiskers_whereabouts" } };
+    const { el, sent } = await one({}, states, undefined, detail);
+    await goto(el, "pet");
+    // (Compared as booleans: a failing comparison of an element makes chai print all of it.)
+    expect(Boolean(q(el, "ha-form")), "a form").to.equal(false);
+    expect(Boolean(act(el, "save")), "a save button").to.equal(false);
+    expect(text(el)).to.contain("Mike Nestor");
+    expect(text(el)).to.contain("person.gone"); // someone since removed is still named
+    expect(text(el)).to.contain("An administrator chooses the caretakers.");
+    expect(q(el, "select[aria-label='Whereabouts']")).to.exist; // still theirs to set
+    await click(el, "[data-tab='today']"); // and nothing to lose by leaving
+    expect(el.tab).to.equal("today");
+    expect(sent.some((m: any) => m.type === `${API}/settings/update`)).to.equal(false);
   });
 
   it("marks the selected tab for assistive technology", async () => {
@@ -856,7 +877,7 @@ describe("Pill Watch panel: unsaved changes", () => {
   });
 
   it("guards changed caretakers, and does not mistake an emptied field for a change", async () => {
-    const { el } = await one({}, sonaStates(), undefined, { ...DETAIL, person: null });
+    const { el } = await one({}, sonaStates(), ADMIN, { ...DETAIL, person: null });
     await goto(el, "pet");
     el.petForm = { caretakers: [], travels_with: undefined }; // what the form holds after clearing a blank field
     await el.updateComplete;
@@ -893,6 +914,21 @@ describe("Pill Watch panel: alerts and setup", () => {
     await click(el, "[data-action='save']");
     expect(saved.settings).to.deep.include({ delivery: "live", critical: true, travel_miles: 75 });
     expect(saved.reminder).to.deep.equal({ nag_minutes: 240, nag_interval: 15 });
+  });
+
+  it("offers to keep medication names out of reminders, and saves the choice", async () => {
+    let saved: any;
+    const { el } = await one({ [`${API}/alerts/save`]: (m: any) => { saved = m; return {}; } });
+    await goto(el, "alerts");
+    const form = q(el, "section ha-form");
+    expect(form.schema.map((f: any) => f.name)).to.deep.equal(["delivery", "critical", "hide_names"]);
+    expect(form.computeLabel({ name: "hide_names" })).to.equal("Hide medication names in reminders");
+    expect(form.computeHelper({ name: "hide_names" })).to.contain("8:00 AM dose");
+    await el.saveAlerts();
+    expect(saved.settings.hide_names).to.equal(false);
+    el.alertsForm = { ...el.alertsForm, hide_names: true };
+    await el.saveAlerts();
+    expect(saved.settings.hide_names).to.equal(true);
   });
 
   it("warns before a save that stops reminders reaching the phone", async () => {
@@ -961,6 +997,26 @@ describe("Pill Watch panel: alerts and setup", () => {
     expect(text(el)).to.contain("Stop reminders at Trip spot 1?");
     await click(el, "[data-action='confirm']");
     expect(sent.at(-1)).to.deep.include({ type: `${API}/place/remove`, entry_id: "e-sonia", index: 0 });
+  });
+
+  it("keeps voice assistants out unless an administrator lets them in, and says what that allows", async () => {
+    let saved: any;
+    const { el } = await one({ [`${API}/setup/save`]: (m: any) => { saved = m; return {}; } }, sonaStates(), ADMIN);
+    await goto(el, "setup");
+    const headings = [...el.shadowRoot.querySelectorAll("section h3")].map((h: any) => h.textContent);
+    expect(headings).to.include("Voice assistants");
+    const section = [...el.shadowRoot.querySelectorAll("section")]
+      .find((x: any) => x.querySelector("h3").textContent === "Voice assistants");
+    const form = section.querySelector("ha-form");
+    expect(form.schema.map((f: any) => f.name)).to.deep.equal(["voice_assistants"]);
+    expect(form.data.voice_assistants).to.equal(false);
+    expect(form.computeLabel({ name: "voice_assistants" })).to.equal("Let voice assistants mark doses");
+    expect(section.textContent.replace(/\s+/g, " ")).to.contain("Assist, Alexa and Google cannot see or change anything of Sonia's");
+    expect(section.textContent).to.contain("HomeKit");
+    el.setupForm = { ...el.setupForm, voice_assistants: true };
+    await el.updateComplete;
+    await click(el, "[data-action='save']");
+    expect(saved.setup.voice_assistants).to.equal(true);
   });
 
   it("lets an administrator change setup, and says what turning a feature off removes", async () => {

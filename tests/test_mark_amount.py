@@ -43,3 +43,17 @@ def test_negative_explicit_is_clamped():
 
 def test_bad_explicit_falls_back():
     assert const.resolve_mark_amount("lots", 1, 2) == 1.0
+
+
+def test_a_marked_amount_is_a_real_number_in_range():
+    # mark_given's `units` comes from a service call anyone can make. An amount
+    # that is not a number, or not a finite one, would empty the supply.
+    assert const.marked_amount(2) == 2.0
+    assert const.marked_amount("0.5") == 0.5
+    assert const.marked_amount(0) == 0.0
+    assert const.marked_amount(-3) == 0.0
+    assert const.marked_amount(float("nan")) is None
+    assert const.marked_amount(float("inf")) is None
+    assert const.marked_amount("lots") is None
+    assert const.marked_amount(None) is None
+    assert const.marked_amount(1e30) == const.MAX_DOSE_AMOUNT

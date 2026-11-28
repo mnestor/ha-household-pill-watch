@@ -38,6 +38,7 @@ export const LABELS: Record<string, string> = {
   as_needed_amount: "How many each time",
   delivery: "Reminders",
   critical: "Break through silent mode",
+  hide_names: "Hide medication names in reminders",
   watch_device: "Apple Watch (optional)",
   alert_zones: "Reminder places",
   travel_miles: "Ask \"Are you travelling?\" beyond (miles)",
@@ -49,6 +50,7 @@ export const LABELS: Record<string, string> = {
   notify: "Send reminders to",
   pause_switches: "Pause switch for each dose",
   streak: "Streak counter",
+  voice_assistants: "Let voice assistants mark doses",
   time_format: "Time format",
   reset_time: "New day starts at",
 };
@@ -60,6 +62,7 @@ export const HELPERS: Record<string, string> = {
   supply_cost: "0 means don't track cost.",
   supply_refills: "Counts down by one each refill. 0 means don't track.",
   critical: "The phone sounds even when muted or on Do Not Disturb.",
+  hide_names: "For a lock screen others can read. A reminder says \"Time for your 8:00 AM dose\", not what is in it.",
   watch_device: "Only for sending reminders to a watch as well. Leave empty for phone only.",
   alert_zones: "Leave empty to use Home.",
   travel_miles: "Further than this from the last reminder place, the reminder asks whether to remind you where you are.",

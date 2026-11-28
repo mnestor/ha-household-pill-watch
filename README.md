@@ -60,9 +60,9 @@ list to pick from.
 | **Schedule** | Doses, by time. A dose is a time, how it repeats, and the medications or group it holds, with how many of each. |
 | **Supplies** | A count for each medication you choose to track. Refill asks how many came and records the date; the estimated run-out date is shown. |
 | **Medications** | The list, A to Z, with strength, brand, what it is for, dosage and prescribing doctor. Groups, "Take as needed", rename, stop and delete are here. |
-| **Alerts** | Whether reminders are sent and how loudly, phone or watch, where, and how often. |
-| **Pet care / Caretakers** | Who looks after a pet or a person with no login, and where a pet is (home, travelling, boarded). |
-| **Setup** | Administrators only: type, notify service, optional extras, time format, when the day resets. |
+| **Alerts** | Whether reminders are sent and how loudly, whether they name the medications, phone or watch, where, and how often. |
+| **Pet care / Caretakers** | Who looks after a pet or a person with no login, and where a pet is (home, travelling, boarded). An administrator chooses the caretakers. |
+| **Setup** | Administrators only: type, notify service, optional extras, voice assistants, time format, when the day resets. |
 
 ### Groups
 
@@ -104,6 +104,8 @@ A medication can be tracked before any dose uses it.
   only. A watch reminder cannot break through.
 - **Test mode** records every reminder without sending it, for comparing with
   whatever you use now. Today says so while it is on.
+- **Hide medication names** makes a reminder say "Time for your 8:00 AM dose"
+  instead of what is in it, for a lock screen others can read.
 
 All of these are per person, on the Alerts tab.
 
@@ -114,7 +116,20 @@ one sees:
 
 - a user manages the person linked to their own Home Assistant person,
 - plus every pet or person they are a caretaker of,
-- administrators manage everyone, and are the only ones who see Setup.
+- administrators manage everyone, and are the only ones who see Setup and
+  who choose caretakers.
+
+This covers the panel. A person's entities (below) are ordinary Home Assistant
+entities: like any others, every Home Assistant user can see them and call
+their services.
+
+## Voice assistants
+
+Nothing of a person or pet is exposed to Assist, Alexa or Google Assistant
+unless an administrator turns on **Let voice assistants mark doses** in Setup.
+That exposes their dose switches and nothing else. A choice you make afterwards
+on Home Assistant's own Expose page is kept. HomeKit Bridge, and Alexa or
+Google set up in YAML, have their own lists and are not touched.
 
 ## Entities and services
 

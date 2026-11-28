@@ -77,6 +77,13 @@ CONF_PAUSE_SWITCHES = (
     "pause_switches"  # opt-in per-dose pause toggle (suspend a med until resumed)
 )
 CONF_STREAK = "streak"  # opt-in per-patient adherence streak sensor
+# Off: nothing of this person is exposed to voice assistants. On: their dose
+# switches are (see voice.py).
+CONF_VOICE = "voice_assistants"
+DEFAULT_VOICE = False
+# Reminders name the dose by its time, not by what is in it.
+CONF_HIDE_NAMES = "hide_names"
+DEFAULT_HIDE_NAMES = False
 
 # Per-dose schedule type and its interval / cycle settings.
 CONF_SCHEDULE_TYPE = "schedule_type"
@@ -775,6 +782,23 @@ def resolve_mark_amount(marked_units, dose_units, supply_per_dose):
         except (TypeError, ValueError):
             pass
     return dose_consumption(dose_units, supply_per_dose)
+
+
+MAX_DOSE_AMOUNT = 999  # the most units one dose can use
+
+
+def marked_amount(units):
+    """The amount a mark says was taken: a finite number from 0 to
+    MAX_DOSE_AMOUNT, or None when it is not one (text, nan, infinity). The
+    value comes from a service call, and nan or infinity would empty the
+    supply instead of counting it down."""
+    try:
+        n = float(units)
+    except (TypeError, ValueError):
+        return None
+    if n != n or n in (float("inf"), float("-inf")):
+        return None
+    return min(max(n, 0.0), float(MAX_DOSE_AMOUNT))
 
 
 def apply_consumption(value, amount):

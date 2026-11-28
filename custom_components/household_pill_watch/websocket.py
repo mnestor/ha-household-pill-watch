@@ -69,7 +69,27 @@ from .edit_logic import (
 from .entity_cleanup import (
     rekey_supply_entities,
 )
-from .settings import apply_settings, apply_setup, current_settings, current_setup
+from .settings import (
+    ADMIN_SETTINGS,
+    apply_settings,
+    apply_setup,
+    current_settings,
+    current_setup,
+)
+from .validation import (
+    DOSE_SCHEMA,
+    GROUP_SCHEMA,
+    LOOKUP,
+    MAX_COUNT,
+    MAX_DOSES,
+    MAX_GROUPS,
+    MAX_MEDICATIONS,
+    MAX_SUPPLIES,
+    MEDICATION_SCHEMA,
+    SUPPLY_SCHEMA,
+    number,
+    problem,
+)
 
 ERR_DUPLICATE = "duplicate"
 ERR_NO_LOCATION = "no_location"
@@ -229,8 +249,41 @@ def _supply_entity(hass: HomeAssistant, entry: ConfigEntry, med: str):
     return None
 
 
+def _admin_only_setting(connection, msg) -> bool:
+    """Who the caretakers are decides who may manage this person or pet and
+    who is reminded, so only an administrator changes it. Sends the error and
+    returns True when someone else tries."""
+    if connection.user.is_admin or not ADMIN_SETTINGS & set(msg["settings"]):
+        return False
+    connection.send_error(
+        msg["id"],
+        websocket_api.ERR_UNAUTHORIZED,
+        "Only an administrator can change the caretakers",
+    )
+    return True
+
+
 def _invalid(connection, msg, message: str) -> None:
     connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, message)
+
+
+def _checked(connection, msg, schema: vol.Schema, value: dict) -> dict | None:
+    """The value as the schema allows it; sends the error and returns None when
+    it does not. Called after the permission check, so someone who may not
+    manage this person learns nothing about what would have been valid."""
+    try:
+        return schema(value)
+    except vol.Invalid as err:
+        _invalid(connection, msg, problem(err))
+        return None
+
+
+def _full(connection, msg, items: list, limit: int, what: str) -> bool:
+    """Refuse one more of something a person already has the most of."""
+    if len(items) < limit:
+        return False
+    _invalid(connection, msg, f"There are already {limit} {what}, the most allowed")
+    return True
 
 
 # --- read ---------------------------------------------------------------------------
@@ -285,7 +338,7 @@ def ws_patient(hass, connection, msg) -> None:
     {
         vol.Required("type"): f"{DOMAIN}/dose/save",
         **_ENTRY,
-        vol.Optional("index"): vol.Coerce(int),
+        vol.Optional("index"): int,
         vol.Required("dose"): dict,
     }
 )
@@ -294,7 +347,8 @@ def ws_dose_save(hass, connection, msg) -> None:
     """Add a dose, or replace the one at `index`."""
     if (entry := _entry_for(hass, connection, msg)) is None:
         return
-    raw = msg["dose"]
+    if (raw := _checked(connection, msg, DOSE_SCHEMA, msg["dose"])) is None:
+        return
     errors = dose_errors(raw)
     if errors:
         _invalid(connection, msg, ", ".join(f"{k}: {v}" for k, v in errors.items()))
@@ -315,6 +369,8 @@ def ws_dose_save(hass, connection, msg) -> None:
         )
         return
     if index is None:
+        if _full(connection, msg, doses, MAX_DOSES, "doses"):
+            return
         dose[CONF_DOSE_ID] = new_dose_id(doses, dose)
         dose[CONF_DOSE_CREATED] = dt_util.utcnow().isoformat()
         doses.append(dose)
@@ -366,8 +422,9 @@ def ws_supply_save(hass, connection, msg) -> None:
     """Add or replace the supply for one medication (it must be in a dose)."""
     if (entry := _entry_for(hass, connection, msg)) is None:
         return
-    raw = msg["supply"]
-    med = str(raw.get(CONF_SUPPLY_MED, "")).strip()
+    if (raw := _checked(connection, msg, SUPPLY_SCHEMA, msg["supply"])) is None:
+        return
+    med = raw[CONF_SUPPLY_MED]
     # A supply belongs to a medication on the list; doses use it up. It does
     # not need a dose yet, but the name has to be one this person has.
     if med.lower() not in known_medications(entry.options):
@@ -382,6 +439,8 @@ def ws_supply_save(hass, connection, msg) -> None:
     old = next((s for s in saved if s.get(CONF_SUPPLY_MED) == med), None)
     keep_unsent(record, raw, old, (CONF_SUPPLY_COST, CONF_SUPPLY_REFILLS))
     supplies = [s for s in saved if s.get(CONF_SUPPLY_MED) != med]
+    if old is None and _full(connection, msg, supplies, MAX_SUPPLIES, "supplies"):
+        return
     supplies.append(record)
     _save(hass, entry, {**entry.options, CONF_SUPPLIES: supplies})
     connection.send_result(msg["id"], {"supplies": supplies})
@@ -391,8 +450,8 @@ def ws_supply_save(hass, connection, msg) -> None:
     {
         vol.Required("type"): f"{DOMAIN}/supply/refill",
         **_ENTRY,
-        vol.Required("med"): str,
-        vol.Optional("amount"): vol.Any(int, float),
+        vol.Required("med"): LOOKUP,
+        vol.Optional("amount"): number(0, MAX_COUNT),
     }
 )
 @callback
@@ -411,7 +470,7 @@ def ws_supply_refill(hass, connection, msg) -> None:
         )
         return
     amount = msg.get("amount")
-    if amount is not None and not 0 < amount <= 10000:
+    if amount is not None and not amount > 0:
         _invalid(connection, msg, "amount: must be more than 0")
         return
     supply = _supply_entity(hass, entry, med)
@@ -429,7 +488,7 @@ def ws_supply_refill(hass, connection, msg) -> None:
     {
         vol.Required("type"): f"{DOMAIN}/supply/remove",
         **_ENTRY,
-        vol.Required("med"): str,
+        vol.Required("med"): LOOKUP,
     }
 )
 @callback
@@ -454,17 +513,17 @@ def ws_supply_remove(hass, connection, msg) -> None:
         **_ENTRY,
         vol.Required("medication"): dict,
         # The name it had, when the save also renames it.
-        vol.Optional("rename_from"): str,
+        vol.Optional("rename_from"): LOOKUP,
     }
 )
 @callback
 def ws_medication_save(hass, connection, msg) -> None:
     if (entry := _entry_for(hass, connection, msg)) is None:
         return
-    name = str(msg["medication"].get(CONF_MED_NAME, "")).strip()
-    if not name:
-        _invalid(connection, msg, "med_name: required")
+    raw = _checked(connection, msg, MEDICATION_SCHEMA, msg["medication"])
+    if raw is None:
         return
+    name = raw[CONF_MED_NAME]
     base = dict(entry.options)
     old_name = str(msg.get("rename_from") or "").strip()
     if old_name and old_name != name:
@@ -482,8 +541,16 @@ def ws_medication_save(hass, connection, msg) -> None:
             _invalid(connection, msg, str(err))
             return
         rekey_supply_entities(hass, entry, old_name, name)
-    record = medication_record(name, msg["medication"])
+    record = medication_record(name, raw)
     saved = list(base.get(CONF_MEDICATIONS) or [])
+    if not any(m.get(CONF_MED_NAME) == name for m in saved):
+        # A new name. Doses list medications in one string, so a name cannot
+        # hold what separates them.
+        if split_medications(name) != [name]:
+            _invalid(connection, msg, "med_name: cannot contain a comma, & or +")
+            return
+        if _full(connection, msg, saved, MAX_MEDICATIONS, "medications"):
+            return
     index = next(
         (i for i, m in enumerate(saved) if m.get(CONF_MED_NAME) == name), len(saved)
     )
@@ -491,8 +558,8 @@ def ws_medication_save(hass, connection, msg) -> None:
     meds.insert(index, record)  # an edit keeps its place in the list
     options = {**base, CONF_MEDICATIONS: meds}
     # "Take as needed" is set on the medication. Left out, it stays as it is.
-    setting = msg["medication"].get("as_needed")
-    if isinstance(setting, dict):
+    setting = raw.get("as_needed")
+    if setting is not None:
         try:
             doses, was, now = set_as_needed(
                 list(base.get(CONF_DOSES) or []),
@@ -514,7 +581,7 @@ def ws_medication_save(hass, connection, msg) -> None:
     {
         vol.Required("type"): f"{DOMAIN}/medication/remove",
         **_ENTRY,
-        vol.Required("name"): str,
+        vol.Required("name"): LOOKUP,
         vol.Optional("keep_details", default=False): bool,
     }
 )
@@ -590,6 +657,8 @@ def ws_alerts_save(hass, connection, msg) -> None:
     with the reminder timing. Nothing is saved unless all of it is valid."""
     if (entry := _entry_for(hass, connection, msg)) is None:
         return
+    if _admin_only_setting(connection, msg):
+        return
     try:
         options = apply_settings(dict(entry.options), msg["settings"])
         options.update(REMINDER_SCHEMA(msg["reminder"]))
@@ -637,8 +706,11 @@ def ws_setup_save(hass, connection, msg) -> None:
 )
 @callback
 def ws_update_settings(hass, connection, msg) -> None:
-    """Alerts (delivery, zones, critical, travel, watch) and pet care."""
+    """Alerts (delivery, zones, critical, travel, watch) and, for an
+    administrator, who the caretakers are."""
     if (entry := _entry_for(hass, connection, msg)) is None:
+        return
+    if _admin_only_setting(connection, msg):
         return
     try:
         options = apply_settings(dict(entry.options), msg["settings"])
@@ -716,8 +788,10 @@ def ws_group_save(hass, connection, msg) -> None:
     o = entry.options
     groups = list(o.get(CONF_GROUPS) or [])
     names = [str(m.get(CONF_MED_NAME, "")) for m in o.get(CONF_MEDICATIONS) or []]
+    if (raw := _checked(connection, msg, GROUP_SCHEMA, msg["group"])) is None:
+        return
     try:
-        record = group_record(msg["group"], groups, names)
+        record = group_record(raw, groups, names)
     except (AttributeError, TypeError, ValueError) as err:
         _invalid(connection, msg, str(err))
         return
@@ -731,6 +805,10 @@ def ws_group_save(hass, connection, msg) -> None:
         ),
         len(kept),
     )
+    if len(kept) == len(groups) and _full(
+        connection, msg, groups, MAX_GROUPS, "groups"
+    ):
+        return
     kept.insert(index, record)
     _save(hass, entry, {**o, CONF_GROUPS: kept})
     connection.send_result(msg["id"], {"groups": kept})
@@ -740,7 +818,7 @@ def ws_group_save(hass, connection, msg) -> None:
     {
         vol.Required("type"): f"{DOMAIN}/group/remove",
         **_ENTRY,
-        vol.Required("name"): str,
+        vol.Required("name"): LOOKUP,
     }
 )
 @callback

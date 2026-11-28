@@ -91,6 +91,7 @@ from .const import (
     expand_doses,
     is_due,
     med_day,
+    marked_amount,
     normalize_skipped,
     relative_count,
     relative_due_at,
@@ -804,10 +805,7 @@ class MedicationDoseSwitch(SwitchEntity, RestoreEntity):
             # dose's amount-input number (for an adjustable-quantity dose), else
             # None, meaning the configured per-dose/supply amount.
             if units is not None:
-                try:
-                    self._marked_units = max(0.0, float(units))
-                except (TypeError, ValueError):
-                    self._marked_units = None
+                self._marked_units = marked_amount(units)
             else:
                 self._marked_units = self._read_amount()
         self._given_state[self._attr_unique_id] = self._given_at

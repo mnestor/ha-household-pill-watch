@@ -42,6 +42,7 @@ const DELIVERY = [
     ["off", "Off: no reminders"],
   ]) } } },
   { name: "critical", selector: { boolean: {} } },
+  { name: "hide_names", selector: { boolean: {} } },
 ];
 const CONFIGURE = "/config/integrations/integration/household_pill_watch";
 type Tab = "today" | "schedule" | "supplies" | "medications" | "alerts" | "pet" | "setup";
@@ -143,6 +144,12 @@ export class HouseholdPillWatchPanel extends LitElement {
 
   private get isPet(): boolean {
     return (this.detail?.patient_type || "person") !== "person";
+  }
+
+  /** Who the caretakers are is an administrator's decision: a caretaker
+   * manages the person or pet and gets their reminders. */
+  private get choosesCaretakers(): boolean {
+    return Boolean(this.hass.user?.is_admin);
   }
 
   /** "taken" for a person, "given" for a pet. */
@@ -279,7 +286,7 @@ export class HouseholdPillWatchPanel extends LitElement {
     if (!this.detail) return false;
     if (this.editing) return snap(this.form) !== this._formBase;
     if (this.tab === "alerts") return this.differs(this.alertsForm, this.alertsBase());
-    if (this.tab === "pet") return this.differs(this.petForm, this.petBase());
+    if (this.tab === "pet") return this.choosesCaretakers && this.differs(this.petForm, this.petBase());
     if (this.tab === "setup") return this.differs(this.setupForm, this.detail.setup);
     return false;
   }
@@ -543,6 +550,7 @@ export class HouseholdPillWatchPanel extends LitElement {
     const settings: any = {
       delivery: f.delivery,
       critical: Boolean(f.critical),
+      hide_names: Boolean(f.hide_names),
       travel_miles: Number(f.travel_miles),
       alert_zones: f.alert_zones && f.alert_zones.length ? f.alert_zones : ["zone.home"],
     };
@@ -594,7 +602,8 @@ export class HouseholdPillWatchPanel extends LitElement {
    * error shows beside its Save button. */
   private formOnScreen(): boolean {
     return Boolean(this.detail)
-      && (this.editing !== null || this.tab === "alerts" || this.tab === "pet" || this.tab === "setup");
+      && (this.editing !== null || this.tab === "alerts" || this.tab === "setup"
+        || (this.tab === "pet" && this.choosesCaretakers));
   }
 
   private inlineError() {
@@ -1498,15 +1507,26 @@ export class HouseholdPillWatchPanel extends LitElement {
     ];
     const name = this.detail.patient;
     const places: Record<string, string> = this.isPet ? {} : { boarded: "Away, cared for elsewhere" };
+    const admin = this.choosesCaretakers;
+    const person = (id: string) => this.st(id)?.attributes?.friendly_name || id;
+    const settings = this.detail.settings || {};
+    const listed = aToZ((settings.caretakers || []).map(person)).join(", ");
     return html`<div class="card">
       <div class="meta">Each caretaker gets ${name}'s reminders on their own phone. Whoever is at a reminder place
         gets the repeating ones; if nobody is, everyone gets one notice and the first one back is reminded.
         Caretakers can also manage ${name} here in Pill Watch.</div>
-      ${this.haForm(schema, this.petForm, (v) => (this.petForm = v))}
+      ${admin
+        ? this.haForm(schema, this.petForm, (v) => (this.petForm = v))
+        : html`<div class="row"><span>Caretakers
+            <span class="meta">An administrator chooses the caretakers.</span></span>
+            <span>${listed || "Nobody yet"}</span></div>
+          ${settings.travels_with
+            ? html`<div class="row"><span>Travels with</span><span>${person(settings.travels_with)}</span></div>`
+            : nothing}`}
       ${where ? html`<div class="row"><span>Whereabouts
         <span class="meta">Changes right away. ${this.isPet ? "Boarded" : "Away"} pauses every dose.</span></span>
         ${this.entitySelect(where, e.whereabouts, "Whereabouts", places)}</div>` : nothing}
-      ${this.formFooter(this.isPet ? "Save pet care" : "Save caretakers", () => this.savePetCare())}
+      ${admin ? this.formFooter(this.isPet ? "Save pet care" : "Save caretakers", () => this.savePetCare()) : nothing}
     </div>`;
   }
 
@@ -1520,6 +1540,7 @@ export class HouseholdPillWatchPanel extends LitElement {
       options: this.detail.notify_services || [] } } }];
     const extras = ["pause_switches", "streak"]
       .map((key) => ({ name: key, selector: { boolean: {} } }));
+    const voice = [{ name: "voice_assistants", selector: { boolean: {} } }];
     const display = [
       { name: "time_format", required: true, selector: { select: { mode: "dropdown",
         options: opts([["12h", "12-hour"], ["24h", "24-hour"]]) } } },
@@ -1533,6 +1554,9 @@ export class HouseholdPillWatchPanel extends LitElement {
         ? `${name}'s reminders go to the caretakers (${this.isPet ? "Pet care" : "Caretakers"} tab). This service is only used when none are chosen, and can be left empty.`
         : "", notify, f, set)}
       ${this.section("Extras", "Each one adds controls in Home Assistant. Leave off what you don't use.", extras, f, set)}
+      ${this.section("Voice assistants",
+        `Off: Assist, Alexa and Google cannot see or change anything of ${name}'s. On: they can mark ${name}'s doses and groups ${this.word()}, and see nothing else. HomeKit is separate: what it shares is chosen in the HomeKit Bridge.`,
+        voice, f, set)}
       ${this.section("Display", "", display, f, set)}
       ${removing.length
         ? html`<div class="strip warn" role="status"><div><strong>! Saving removes the controls of what you
