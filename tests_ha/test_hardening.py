@@ -496,3 +496,38 @@ async def test_the_notify_service_can_be_set_to_nothing(
     assert msg["result"]["notify"] == ""
     detail = await admin.call("patient", entry_id=cat.entry_id)
     assert detail["result"]["setup"]["notify"] == ""
+
+
+async def test_no_save_may_leave_nobody_to_remind(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    users, entries = await _household(hass)
+    admin = await _client(hass, hass_ws_client, users["admin"])
+    cat = entries["Whiskers"]  # caretaker: Sonia; notify service: x
+    # With a caretaker, the service is only a fallback and can go.
+    msg = await admin.call("setup/save", entry_id=cat.entry_id, setup={"notify": ""})
+    assert msg["success"], msg
+    await hass.async_block_till_done()
+    # But then the last caretaker cannot be removed...
+    for command, payload in (
+        ("settings/update", {"settings": {"caretakers": []}}),
+        ("alerts/save", {"settings": {"caretakers": None}, "reminder": {}}),
+    ):
+        msg = await admin.call(command, entry_id=cat.entry_id, **payload)
+        assert not msg["success"], command
+        assert msg["error"]["code"] == "invalid_format"
+        assert "Nobody would be reminded" in msg["error"]["message"]
+    assert cat.options["caretakers"] == ["person.sonia"]
+    # ...and someone reminded on their own phone cannot lose the service.
+    mike = entries["Mike"]
+    msg = await admin.call("setup/save", entry_id=mike.entry_id, setup={"notify": ""})
+    assert not msg["success"]
+    assert "Nobody would be reminded" in msg["error"]["message"]
+    assert mike.options["notify"] == "x"
+    # Other settings of someone who already has nobody can still be saved.
+    hass.config_entries.async_update_entry(mike, options={**mike.options, "notify": ""})
+    await hass.async_block_till_done()
+    msg = await admin.call(
+        "settings/update", entry_id=mike.entry_id, settings={"delivery": "off"}
+    )
+    assert msg["success"], msg

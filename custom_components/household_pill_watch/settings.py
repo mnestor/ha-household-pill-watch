@@ -23,6 +23,7 @@ from .const import (
     CONF_HIDE_NAMES,
     CONF_NOTIFY,
     CONF_PATIENT_TYPE,
+    CONF_PERSON,
     CONF_PAUSE_SWITCHES,
     CONF_RESET_TIME,
     CONF_STREAK,
@@ -86,6 +87,24 @@ SETTINGS_SCHEMA = vol.Schema(
 )
 
 
+def reaches_someone(options: dict[str, Any]) -> bool:
+    """Whether a reminder for this person or pet would be sent to anyone: to
+    the notify service, or, for someone with no login, to their caretakers."""
+    if notify_name(options.get(CONF_NOTIFY)):
+        return True
+    return not options.get(CONF_PERSON) and bool(options.get(CONF_CARETAKERS))
+
+
+def _still_reaches(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
+    """Refuse a change that would leave nobody to remind. (Someone who already
+    has nobody can still have their other settings saved.)"""
+    if reaches_someone(before) and not reaches_someone(after):
+        raise vol.Invalid(
+            "Nobody would be reminded. Choose a caretaker or a notify service first."
+        )
+    return after
+
+
 def current_settings(options: dict[str, Any]) -> dict[str, Any]:
     """The settings as they apply now, defaults filled in."""
     return {
@@ -109,7 +128,7 @@ def apply_settings(options: dict[str, Any], changes: dict[str, Any]) -> dict[str
             merged.pop(key, None)
         else:
             merged[key] = value
-    return merged
+    return _still_reaches(options, merged)
 
 
 # --- setup: what an administrator decides once per person or pet ----------------------
@@ -164,4 +183,4 @@ def apply_setup(options: dict[str, Any], changes: dict[str, Any]) -> dict[str, A
         elif key == CONF_RESET_TIME:
             value = str(value)[:5]
         merged[key] = value
-    return merged
+    return _still_reaches(options, merged)

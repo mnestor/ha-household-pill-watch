@@ -1041,12 +1041,22 @@ describe("Pill Watch panel: alerts and setup", () => {
     // And a way to empty it that does not depend on the picker letting go.
     el.setupForm = { ...el.detail.setup };
     await el.updateComplete;
-    expect(act(el, "clear-notify").textContent.trim()).to.equal("Use no notify service");
+    expect(act(el, "clear-notify").textContent.trim()).to.equal("Send only to the caretakers");
     await click(el, "[data-action='clear-notify']");
     expect(el.setupForm.notify).to.equal("");
     expect(Boolean(act(el, "clear-notify")), "the button once it is empty").to.equal(false);
     await click(el, "[data-action='save']");
     expect(saved.setup.notify).to.equal("");
+  });
+
+  it("does not offer to drop the only way a pet with no caretakers is reminded", async () => {
+    const detail = { ...DETAIL, patient_type: "dog", person: null,
+      setup: { ...DETAIL.setup, patient_type: "dog", notify: "notify" } };
+    const { el } = await one({}, sonaStates(), ADMIN, detail);
+    await goto(el, "setup");
+    expect(Boolean(act(el, "clear-notify"))).to.equal(false);
+    expect(text(el)).to.contain("No caretakers are chosen (Pet care tab), so Sonia's reminders go to this service.");
+    expect(text(el)).not.to.contain("can be left empty");
   });
 
   it("does not offer to drop the notify service of someone reminded on their own phone", async () => {

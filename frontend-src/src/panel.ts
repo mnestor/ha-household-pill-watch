@@ -1538,8 +1538,11 @@ export class HouseholdPillWatchPanel extends LitElement {
     const set = (v: any) => (this.setupForm = v);
     const f = this.setupForm;
     const about = [{ name: "patient_type", required: true, selector: { select: { mode: "dropdown", options: TYPES } } }];
-    const cared = !this.detail.person; // reminded through caretakers, not their own phone
-    const notify = [{ name: "notify", required: !cared, selector: { select: { mode: "dropdown", custom_value: true,
+    const cared = !this.detail.person; // no phone of their own to remind
+    // Reminded through caretakers: then the notify service is only a fallback.
+    const caretakers = cared && (this.detail.settings?.caretakers || []).length > 0;
+    const careTab = this.isPet ? "Pet care" : "Caretakers";
+    const notify = [{ name: "notify", required: !caretakers, selector: { select: { mode: "dropdown", custom_value: true,
       options: this.detail.notify_services || [] } } }];
     const extras = ["pause_switches", "streak"]
       .map((key) => ({ name: key, selector: { boolean: {} } }));
@@ -1560,12 +1563,13 @@ export class HouseholdPillWatchPanel extends LitElement {
     const removing = ["pause_switches", "streak"].filter((k) => saved[k] && !f[k]);
     return html`<div class="card">
       ${this.section(`About ${name}`, "", about, f, set)}
-      ${this.section("Who to notify", cared
-        ? `${name}'s reminders go to the caretakers (${this.isPet ? "Pet care" : "Caretakers"} tab). This service is only used when none are chosen, and can be left empty.`
-        : "", notify, f, set)}
-      ${cared && f.notify
+      ${this.section("Who to notify", !cared ? ""
+        : caretakers
+          ? `${name}'s reminders go to the caretakers (${careTab} tab). This service is only used when none are chosen, and can be left empty.`
+          : `No caretakers are chosen (${careTab} tab), so ${name}'s reminders go to this service.`, notify, f, set)}
+      ${caretakers && f.notify
         ? html`<div class="row"><button class="quiet" data-action="clear-notify"
-            @click=${() => set({ ...f, notify: "" })}>Use no notify service</button></div>`
+            @click=${() => set({ ...f, notify: "" })}>Send only to the caretakers</button></div>`
         : nothing}
       ${this.section("Extras", "Each one adds controls in Home Assistant. Leave off what you don't use.", extras, f, set)}
       ${this.section("Voice assistants",
