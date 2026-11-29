@@ -263,7 +263,8 @@ async def test_setup_is_read_by_managers_and_saved_by_admins_only(
         "notify": "x",
         "pause_switches": False,
         "streak": False,
-        "voice_assistants": False,
+        "voice_assistants": "off",
+        "voice_as_needed": False,
         "time_format": "12h",
         "reset_time": "00:01",
     }

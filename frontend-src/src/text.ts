@@ -50,7 +50,8 @@ export const LABELS: Record<string, string> = {
   notify: "Send reminders to",
   pause_switches: "Pause switch for each dose",
   streak: "Streak counter",
-  voice_assistants: "Let voice assistants mark doses",
+  voice_assistants: "Voice assistants can mark",
+  voice_as_needed: "Also let them log as-needed medications",
   time_format: "Time format",
   reset_time: "New day starts at",
 };
@@ -74,6 +75,8 @@ export const HELPERS: Record<string, string> = {
   notify: "The Home Assistant notify service that receives the reminders, usually the phone's.",
   pause_switches: "Pauses one dose until you resume it. A paused dose sends no reminders and is not counted missed.",
   streak: "Counts days in a row with every dose marked.",
+  voice_assistants: "With only groups, the assistant hears \"Evening pills\", never a medication's name.",
+  voice_as_needed: "Each one is known to the assistant by the medication's name.",
   reset_time: "Doses go back to not marked at this time. Keep it between the last dose of one day and the first of the next.",
 };
 

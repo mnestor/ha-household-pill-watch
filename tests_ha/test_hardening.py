@@ -246,6 +246,25 @@ async def test_a_caretaker_cannot_change_who_the_caretakers_are(
 # --- voice assistants ---------------------------------------------------------------
 
 ASSISTANTS = ("conversation", "cloud.alexa", "cloud.google_assistant")
+VOICE_DOSES = [
+    {"time": "08:00", "meds": "Aspirin", "schedule_type": "weekdays", "days": WEEK},
+    {
+        "time": "20:00",
+        "meds": "Evening pills",
+        "schedule_type": "weekdays",
+        "days": WEEK,
+    },
+    {
+        "time": "12:00",
+        "meds": "Evening pills",
+        "schedule_type": "relative",
+        "relative_count": 2,
+        "relative_offset_hours": 4,
+        "days": WEEK,
+    },
+    {"time": "00:00", "meds": "Sumatriptan", "schedule_type": "prn", "days": WEEK},
+]
+VOICE_GROUPS = [{"name": "Evening pills", "meds": ["Zinc", "Magnesium"]}]
 
 
 async def _voice_entry(hass: HomeAssistant, **options) -> MockConfigEntry:
@@ -255,7 +274,8 @@ async def _voice_entry(hass: HomeAssistant, **options) -> MockConfigEntry:
         title="Mike",
         data={"patient": "Mike"},
         options={
-            "doses": [{**GOOD_DOSE, "days": WEEK}],
+            "doses": VOICE_DOSES,
+            "groups": VOICE_GROUPS,
             "notify": "x",
             "pause_switches": True,
             **options,
@@ -267,58 +287,102 @@ async def _voice_entry(hass: HomeAssistant, **options) -> MockConfigEntry:
     return entry
 
 
-def _ids(hass: HomeAssistant, entry: MockConfigEntry) -> tuple[str, list[str]]:
-    """The dose switch, and every other entity of this person."""
-    entities = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
-    dose = next(
+def _exposed(hass: HomeAssistant, entry: MockConfigEntry) -> list[str]:
+    """What every assistant may use of this person, by a readable key."""
+    out = set()
+    for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id):
+        answers = {async_should_expose(hass, a, e.entity_id) for a in ASSISTANTS}
+        assert len(answers) == 1, e.entity_id  # the assistants never differ
+        if answers == {True}:
+            rest = str(e.unique_id).removeprefix(f"{entry.entry_id}_")
+            out.add(f"{e.domain}.{rest}")
+    return sorted(out)
+
+
+def _all_entities(hass: HomeAssistant, entry: MockConfigEntry) -> list[str]:
+    return [
         e.entity_id
-        for e in entities
-        if e.domain == "switch"
-        and "aspirin" in e.entity_id
-        and "pause" not in str(e.unique_id)
-    )
-    others = [e.entity_id for e in entities if e.entity_id != dose]
-    assert any(o.startswith("switch.") for o in others)  # skip next, pause
-    return dose, others
+        for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+    ]
+
+
+GROUP_DOSES = [
+    "switch.12_00_evening_pills_r0",
+    "switch.12_00_evening_pills_r1",
+    "switch.20_00_evening_pills",
+]
 
 
 async def test_nothing_is_exposed_to_voice_assistants_by_default(
     hass: HomeAssistant,
 ) -> None:
     entry = await _voice_entry(hass)
-    dose, others = _ids(hass, entry)
-    for assistant in ASSISTANTS:
-        assert not async_should_expose(hass, assistant, dose), assistant
-        for other in others:
-            assert not async_should_expose(hass, assistant, other), other
+    kinds = {e.split(".")[0] for e in _all_entities(hass, entry)}
+    assert {"switch", "button", "sensor"} <= kinds
+    assert _exposed(hass, entry) == []
 
 
-async def test_the_voice_switch_exposes_dose_switches_only(hass: HomeAssistant) -> None:
-    entry = await _voice_entry(hass, voice_assistants=True)
-    dose, others = _ids(hass, entry)
-    for assistant in ASSISTANTS:
-        assert async_should_expose(hass, assistant, dose), assistant
-        for other in others:
-            assert not async_should_expose(hass, assistant, other), other
-    # Turning it off hides the doses again.
+async def test_groups_only_exposes_just_the_doses_that_use_a_group(
+    hass: HomeAssistant,
+) -> None:
+    entry = await _voice_entry(hass, voice_assistants="groups")
+    # Not the dose that names a medication, not the as-needed one, and no
+    # pause or skip switch.
+    assert _exposed(hass, entry) == GROUP_DOSES
+
+
+async def test_all_exposes_every_scheduled_dose_and_never_an_as_needed_switch(
+    hass: HomeAssistant,
+) -> None:
+    entry = await _voice_entry(hass, voice_assistants="all")
+    assert _exposed(hass, entry) == sorted([*GROUP_DOSES, "switch.08_00_aspirin"])
+    # Turning it off hides them again.
     hass.config_entries.async_update_entry(
-        entry, options={**entry.options, "voice_assistants": False}
+        entry, options={**entry.options, "voice_assistants": "off"}
     )
     await hass.async_block_till_done()
-    assert not async_should_expose(hass, "conversation", dose)
+    assert _exposed(hass, entry) == []
+
+
+async def test_as_needed_is_its_own_choice_and_is_logged_with_its_button(
+    hass: HomeAssistant,
+) -> None:
+    # The Log button counts the dose and takes it off the supply; the switch
+    # behind an as-needed medication does neither, so it is never offered.
+    entry = await _voice_entry(hass, voice_as_needed=True)
+    assert _exposed(hass, entry) == ["button.logdose_00_00_sumatriptan"]
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, "voice_assistants": "groups"}
+    )
+    await hass.async_block_till_done()
+    assert _exposed(hass, entry) == sorted(
+        [*GROUP_DOSES, "button.logdose_00_00_sumatriptan"]
+    )
+
+
+async def test_a_dose_that_stops_using_a_group_is_hidden_again(
+    hass: HomeAssistant,
+) -> None:
+    entry = await _voice_entry(hass, voice_assistants="groups")
+    doses = [dict(d) for d in entry.options["doses"]]
+    doses[1]["meds"] = "Zinc, Magnesium"  # same dose, same id, now by name
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, "doses": doses}
+    )
+    await hass.async_block_till_done()
+    assert "switch.20_00_evening_pills" not in _exposed(hass, entry)
 
 
 async def test_a_choice_made_in_home_assistant_survives_a_reload(
     hass: HomeAssistant,
 ) -> None:
     entry = await _voice_entry(hass)
-    dose, others = _ids(hass, entry)
-    supply_or_sensor = next(o for o in others if o.startswith("sensor."))
-    async_expose_entity(hass, "conversation", supply_or_sensor, True)
+    sensor = next(e for e in _all_entities(hass, entry) if e.startswith("sensor."))
+    async_expose_entity(hass, "conversation", sensor, True)
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
-    assert async_should_expose(hass, "conversation", supply_or_sensor)
-    assert not async_should_expose(hass, "conversation", dose)
+    assert async_should_expose(hass, "conversation", sensor)
+    assert not async_should_expose(hass, "conversation", "switch.mike_8_00_am_aspirin")
 
 
 async def test_voice_is_part_of_setup(hass: HomeAssistant, hass_ws_client) -> None:
@@ -326,12 +390,21 @@ async def test_voice_is_part_of_setup(hass: HomeAssistant, hass_ws_client) -> No
     admin = await _client(hass, hass_ws_client, users["admin"])
     entry = entries["Mike"]
     detail = await admin.call("patient", entry_id=entry.entry_id)
-    assert detail["result"]["setup"]["voice_assistants"] is False
+    assert detail["result"]["setup"]["voice_assistants"] == "off"
+    assert detail["result"]["setup"]["voice_as_needed"] is False
     msg = await admin.call(
-        "setup/save", entry_id=entry.entry_id, setup={"voice_assistants": True}
+        "setup/save",
+        entry_id=entry.entry_id,
+        setup={"voice_assistants": "groups", "voice_as_needed": True},
     )
     assert msg["success"], msg
-    assert msg["result"]["voice_assistants"] is True
+    assert msg["result"]["voice_assistants"] == "groups"
+    assert msg["result"]["voice_as_needed"] is True
+    msg = await admin.call(
+        "setup/save", entry_id=entry.entry_id, setup={"voice_assistants": "loud"}
+    )
+    assert not msg["success"]
+    assert entry.options["voice_assistants"] == "groups"
 
 
 # --- diagnostics ----------------------------------------------------------------------

@@ -126,10 +126,18 @@ their services.
 ## Voice assistants
 
 Nothing of a person or pet is exposed to Assist, Alexa or Google Assistant
-unless an administrator turns on **Let voice assistants mark doses** in Setup.
-That exposes their dose switches and nothing else. A choice you make afterwards
-on Home Assistant's own Expose page is kept. HomeKit Bridge, and Alexa or
-Google set up in YAML, have their own lists and are not touched.
+unless an administrator chooses it in Setup, under **Voice assistants**:
+
+- **Voice assistants can mark**: Nothing, Only doses that use a group, or All
+  scheduled doses. A dose is one switch, named by its time and what it holds,
+  so with only groups the assistant hears "Evening pills" and never a
+  medication's name.
+- **Also let them log as-needed medications**: each one's Log button, which
+  the assistant knows by the medication's name.
+
+A choice you make afterwards on Home Assistant's own Expose page is kept.
+HomeKit Bridge, and Alexa or Google set up in YAML, have their own lists and
+are not touched.
 
 ## Entities and services
 

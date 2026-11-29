@@ -77,10 +77,19 @@ CONF_PAUSE_SWITCHES = (
     "pause_switches"  # opt-in per-dose pause toggle (suspend a med until resumed)
 )
 CONF_STREAK = "streak"  # opt-in per-patient adherence streak sensor
-# Off: nothing of this person is exposed to voice assistants. On: their dose
-# switches are (see voice.py).
+# What voice assistants may mark for this person (see voice.py): nothing, only
+# the doses that use a group (so no medication is named to the assistant), or
+# every scheduled dose.
 CONF_VOICE = "voice_assistants"
-DEFAULT_VOICE = False
+VOICE_OFF = "off"
+VOICE_GROUPS = "groups"
+VOICE_ALL = "all"
+VOICE_MODES = (VOICE_OFF, VOICE_GROUPS, VOICE_ALL)
+DEFAULT_VOICE = VOICE_OFF
+# Separately: whether they may log as-needed medications, each of which the
+# assistant knows by the medication's name.
+CONF_VOICE_AS_NEEDED = "voice_as_needed"
+DEFAULT_VOICE_AS_NEEDED = False
 # Reminders name the dose by its time, not by what is in it.
 CONF_HIDE_NAMES = "hide_names"
 DEFAULT_HIDE_NAMES = False

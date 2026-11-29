@@ -1008,15 +1008,21 @@ describe("Pill Watch panel: alerts and setup", () => {
     const section = [...el.shadowRoot.querySelectorAll("section")]
       .find((x: any) => x.querySelector("h3").textContent === "Voice assistants");
     const form = section.querySelector("ha-form");
-    expect(form.schema.map((f: any) => f.name)).to.deep.equal(["voice_assistants"]);
-    expect(form.data.voice_assistants).to.equal(false);
-    expect(form.computeLabel({ name: "voice_assistants" })).to.equal("Let voice assistants mark doses");
-    expect(section.textContent.replace(/\s+/g, " ")).to.contain("Assist, Alexa and Google cannot see or change anything of Sonia's");
-    expect(section.textContent).to.contain("HomeKit");
-    el.setupForm = { ...el.setupForm, voice_assistants: true };
+    expect(form.schema.map((f: any) => f.name)).to.deep.equal(["voice_assistants", "voice_as_needed"]);
+    expect(form.data.voice_assistants).to.equal("off");
+    expect(form.computeLabel({ name: "voice_assistants" })).to.equal("Voice assistants can mark");
+    expect(form.schema[0].selector.select.options.map((o: any) => o.label)).to.deep.equal(
+      ["Nothing", "Only doses that use a group", "All scheduled doses"]);
+    expect(form.computeHelper({ name: "voice_assistants" })).to.contain("never a medication's name");
+    expect(form.computeLabel({ name: "voice_as_needed" })).to.equal("Also let them log as-needed medications");
+    expect(form.computeHelper({ name: "voice_as_needed" })).to.contain("by the medication's name");
+    const words = section.textContent.replace(/\s+/g, " ");
+    expect(words).to.contain("Assist, Alexa and Google see nothing of Sonia's unless you choose it here");
+    expect(words).to.contain("HomeKit");
+    el.setupForm = { ...el.setupForm, voice_assistants: "groups", voice_as_needed: true };
     await el.updateComplete;
     await click(el, "[data-action='save']");
-    expect(saved.setup.voice_assistants).to.equal(true);
+    expect(saved.setup).to.deep.include({ voice_assistants: "groups", voice_as_needed: true });
   });
 
   it("can stop using a notify service for someone reminded through caretakers", async () => {

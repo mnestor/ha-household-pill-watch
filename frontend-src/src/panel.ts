@@ -1543,7 +1543,14 @@ export class HouseholdPillWatchPanel extends LitElement {
       options: this.detail.notify_services || [] } } }];
     const extras = ["pause_switches", "streak"]
       .map((key) => ({ name: key, selector: { boolean: {} } }));
-    const voice = [{ name: "voice_assistants", selector: { boolean: {} } }];
+    const voice = [
+      { name: "voice_assistants", required: true, selector: { select: { mode: "list", options: opts([
+        ["off", "Nothing"],
+        ["groups", "Only doses that use a group"],
+        ["all", "All scheduled doses"],
+      ]) } } },
+      { name: "voice_as_needed", selector: { boolean: {} } },
+    ];
     const display = [
       { name: "time_format", required: true, selector: { select: { mode: "dropdown",
         options: opts([["12h", "12-hour"], ["24h", "24-hour"]]) } } },
@@ -1562,7 +1569,7 @@ export class HouseholdPillWatchPanel extends LitElement {
         : nothing}
       ${this.section("Extras", "Each one adds controls in Home Assistant. Leave off what you don't use.", extras, f, set)}
       ${this.section("Voice assistants",
-        `Off: Assist, Alexa and Google cannot see or change anything of ${name}'s. On: they can mark ${name}'s doses and groups ${this.word()}, and see nothing else. HomeKit is separate: what it shares is chosen in the HomeKit Bridge.`,
+        `Assist, Alexa and Google see nothing of ${name}'s unless you choose it here. What you choose, they can mark ${this.word()}; they are told its name and whether it is marked, not what is in it. HomeKit is separate: what it shares is chosen in the HomeKit Bridge.`,
         voice, f, set)}
       ${this.section("Display", "", display, f, set)}
       ${removing.length

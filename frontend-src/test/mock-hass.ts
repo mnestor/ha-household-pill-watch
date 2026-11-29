@@ -72,7 +72,7 @@ export const DETAIL = {
   },
   setup: {
     patient_type: "person", notify: "mobile_app_sonia_iphone", 
-    pause_switches: false, streak: false, voice_assistants: false, time_format: "12h", reset_time: "00:01",
+    pause_switches: false, streak: false, voice_assistants: "off", voice_as_needed: false, time_format: "12h", reset_time: "00:01",
   },
   notify_services: ["mobile_app_sonia_iphone"],
 };

@@ -30,6 +30,7 @@ from .const import (
     CONF_TRAVEL_MILES,
     CONF_TRAVELS_WITH,
     CONF_VOICE,
+    CONF_VOICE_AS_NEEDED,
     CONF_WATCH_DEVICE,
     DEFAULT_ALERT_ZONES,
     DEFAULT_CRITICAL,
@@ -42,6 +43,8 @@ from .const import (
     DEFAULT_TIME_FORMAT,
     DEFAULT_TRAVEL_MILES,
     DEFAULT_VOICE,
+    DEFAULT_VOICE_AS_NEEDED,
+    VOICE_MODES,
     DELIVERY_LIVE,
     DELIVERY_OFF,
     DELIVERY_SHADOW,
@@ -114,7 +117,7 @@ def apply_settings(options: dict[str, Any], changes: dict[str, Any]) -> dict[str
 _FEATURES = {
     CONF_PAUSE_SWITCHES: DEFAULT_PAUSE_SWITCHES,
     CONF_STREAK: DEFAULT_STREAK,
-    CONF_VOICE: DEFAULT_VOICE,
+    CONF_VOICE_AS_NEEDED: DEFAULT_VOICE_AS_NEEDED,
 }
 
 SETUP_SCHEMA = vol.Schema(
@@ -123,6 +126,7 @@ SETUP_SCHEMA = vol.Schema(
         # May be empty: caretakers, when set, get the reminders instead.
         vol.Optional(CONF_NOTIFY): vol.All(str, vol.Length(max=MAX_ID)),
         **{vol.Optional(key): cv.boolean for key in _FEATURES},
+        vol.Optional(CONF_VOICE): vol.In(VOICE_MODES),
         vol.Optional(CONF_TIME_FORMAT): vol.In(["12h", "24h"]),
         vol.Optional(CONF_RESET_TIME): vol.Match(TIME_PATTERN),
     },
@@ -136,6 +140,11 @@ def current_setup(options: dict[str, Any]) -> dict[str, Any]:
         CONF_PATIENT_TYPE: options.get(CONF_PATIENT_TYPE, DEFAULT_PATIENT_TYPE),
         CONF_NOTIFY: str(options.get(CONF_NOTIFY) or ""),
         **{key: bool(options.get(key, default)) for key, default in _FEATURES.items()},
+        CONF_VOICE: (
+            options.get(CONF_VOICE)
+            if options.get(CONF_VOICE) in VOICE_MODES
+            else DEFAULT_VOICE
+        ),
         CONF_TIME_FORMAT: options.get(CONF_TIME_FORMAT, DEFAULT_TIME_FORMAT),
         CONF_RESET_TIME: str(options.get(CONF_RESET_TIME, DEFAULT_RESET_TIME))[:5],
     }
