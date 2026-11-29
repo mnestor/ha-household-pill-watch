@@ -1019,6 +1019,36 @@ describe("Pill Watch panel: alerts and setup", () => {
     expect(saved.setup.voice_assistants).to.equal(true);
   });
 
+  it("can stop using a notify service for someone reminded through caretakers", async () => {
+    let saved: any;
+    const detail = { ...DETAIL, patient_type: "dog", person: null,
+      settings: { ...DETAIL.settings, caretakers: ["person.mike"] },
+      setup: { ...DETAIL.setup, patient_type: "dog", notify: "notify" } };
+    const { el } = await one({ [`${API}/setup/save`]: (m: any) => { saved = m; return {}; } },
+      sonaStates(), ADMIN, detail);
+    await goto(el, "setup");
+    // Home Assistant's picker reports an emptied field as "no value": that
+    // has to be saved as no service, not left out and so kept.
+    el.setupForm = { ...el.setupForm, notify: undefined };
+    await el.saveSetup();
+    expect(saved.setup.notify).to.equal("");
+    // And a way to empty it that does not depend on the picker letting go.
+    el.setupForm = { ...el.detail.setup };
+    await el.updateComplete;
+    expect(act(el, "clear-notify").textContent.trim()).to.equal("Use no notify service");
+    await click(el, "[data-action='clear-notify']");
+    expect(el.setupForm.notify).to.equal("");
+    expect(Boolean(act(el, "clear-notify")), "the button once it is empty").to.equal(false);
+    await click(el, "[data-action='save']");
+    expect(saved.setup.notify).to.equal("");
+  });
+
+  it("does not offer to drop the notify service of someone reminded on their own phone", async () => {
+    const { el } = await one({}, sonaStates(), ADMIN);
+    await goto(el, "setup");
+    expect(Boolean(act(el, "clear-notify"))).to.equal(false);
+  });
+
   it("lets an administrator change setup, and says what turning a feature off removes", async () => {
     let saved: any;
     const detail = { ...DETAIL, setup: { ...DETAIL.setup, pause_switches: true } };

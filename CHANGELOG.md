@@ -9,6 +9,7 @@ Security hardening, from an audit of the whole integration.
 - **Only an administrator chooses caretakers.** A caretaker manages the person or pet and gets their reminders, so changing the list (or "Travels with") grants and revokes both. A caretaker who is not an administrator sees the list on the Pet care / Caretakers tab and can still set Whereabouts.
 - **Reminders can leave medication names out.** New on the Alerts tab: "Hide medication names in reminders", off by default. On, a reminder says "Time for your 8:00 AM dose" and a missed one "Missed: your 8:00 AM dose", for a lock screen others can read.
 - **Diagnostics name nobody.** The downloadable diagnostics no longer contain the names of people, pets, phones, places or doctors, free-text details, or entity ids. Medications and groups appear as `medication_1`, `group_1`, so the shape of a schedule can still be read in a bug report.
+- Fixed: in Setup, the notify service of a pet or of a person with no login could not be set to nothing; an emptied field came back after saving. Emptying it now saves, and "Use no notify service" under the field does it in one tap. With caretakers chosen the service was already unused, so this only decides what happens if they are all removed later.
 - The `mark_given` service's `units` must be a real number: text, "nan" or infinity is ignored instead of emptying the supply.
 - Development: the panel's browser test tools are upgraded, which clears every `npm audit` advisory. They never ship; the built panel is byte-for-byte the same.
 

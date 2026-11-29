@@ -405,3 +405,21 @@ async def test_diagnostics_name_nobody_and_no_medication(hass: HomeAssistant) ->
     assert dump["options"]["supplies"][0]["supply_units"] == 30
     assert dump["options"]["patient_type"] == "cat"
     assert any(e["domain"] == "switch" for e in dump["entities"])
+
+
+async def test_the_notify_service_can_be_set_to_nothing(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    # A pet reminded through its caretakers needs no notify service, and one
+    # left in place would broadcast again if the caretakers were ever removed.
+    users, entries = await _household(hass)
+    cat = entries["Whiskers"]
+    assert cat.options["notify"] == "x"
+    admin = await _client(hass, hass_ws_client, users["admin"])
+    msg = await admin.call("setup/save", entry_id=cat.entry_id, setup={"notify": ""})
+    assert msg["success"], msg
+    await hass.async_block_till_done()
+    assert cat.options["notify"] == ""
+    assert msg["result"]["notify"] == ""
+    detail = await admin.call("patient", entry_id=cat.entry_id)
+    assert detail["result"]["setup"]["notify"] == ""

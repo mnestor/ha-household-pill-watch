@@ -568,7 +568,10 @@ export class HouseholdPillWatchPanel extends LitElement {
   }
 
   saveSetup(): Promise<boolean> {
-    const setup = { ...this.setupForm, reset_time: String(this.setupForm.reset_time || "00:01").slice(0, 5) };
+    const f = this.setupForm;
+    // Home Assistant's picker reports an emptied field as "no value", which
+    // would be left out of the request and so kept: empty is sent as empty.
+    const setup = { ...f, notify: String(f.notify || "").trim(), reset_time: String(f.reset_time || "00:01").slice(0, 5) };
     return this.commit("setup/save", { setup }, "Setup saved");
   }
 
@@ -1553,6 +1556,10 @@ export class HouseholdPillWatchPanel extends LitElement {
       ${this.section("Who to notify", cared
         ? `${name}'s reminders go to the caretakers (${this.isPet ? "Pet care" : "Caretakers"} tab). This service is only used when none are chosen, and can be left empty.`
         : "", notify, f, set)}
+      ${cared && f.notify
+        ? html`<div class="row"><button class="quiet" data-action="clear-notify"
+            @click=${() => set({ ...f, notify: "" })}>Use no notify service</button></div>`
+        : nothing}
       ${this.section("Extras", "Each one adds controls in Home Assistant. Leave off what you don't use.", extras, f, set)}
       ${this.section("Voice assistants",
         `Off: Assist, Alexa and Google cannot see or change anything of ${name}'s. On: they can mark ${name}'s doses and groups ${this.word()}, and see nothing else. HomeKit is separate: what it shares is chosen in the HomeKit Bridge.`,
