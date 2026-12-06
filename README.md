@@ -77,6 +77,19 @@ Skip on a dose of one medication skips it for the day. On a dose of several, it
 lists them: tick the ones you did take and the rest are skipped, so their supplies
 are not counted down. Nothing ticked skips the whole dose. A skip can be undone.
 
+### A dose that marks itself
+
+For a dose you never miss and only want counted, turn on **Mark it by itself at
+its time, with no reminder** on the dose. At its time it is marked taken and
+taken off the supply, and nothing is sent for it: no reminder, no away notice,
+no "Missed". If its time passes while Home Assistant is down, it is marked when
+Home Assistant is back, at the time it was due. Skip it beforehand and it is
+left alone; Undo afterwards puts the pill back and stays undone.
+
+Pill Watch cannot know the dose was really taken, so this fits a habit, not a
+medication someone needs to be told about. It is not offered for a dose timed
+from the last one, or one taken as needed.
+
 ### Taken as needed
 
 For something with no schedule, turn on **Take as needed** on the medication.
@@ -146,7 +159,7 @@ and dashboards.
 
 | Entity | What it is |
 |---|---|
-| `switch.<name>_<time>_<medications>` | One per dose, named when the dose is created; it stays the same entity if the dose's time or medications change later. On means taken today. Attributes include `scheduled_at`, `deadline_at`, `missed`, `next_due_date`, `skipped_today`, `skipped`, `medications`, `amounts`. |
+| `switch.<name>_<time>_<medications>` | One per dose, named when the dose is created; it stays the same entity if the dose's time or medications change later. On means taken today. Attributes include `scheduled_at`, `deadline_at`, `missed`, `next_due_date`, `skipped_today`, `skipped`, `medications`, `amounts`, `auto_mark`. |
 | `switch.<name>_skip_next_dose` | Skip the next dose that is not yet due. |
 | `number.<name>_<medication>_supply` | The count on hand, with `est_runout_date`, `last_refill` and `low`. |
 | `button.<name>_<medication>_refill` | Refill with a full supply. |
@@ -164,7 +177,8 @@ and `log_dose`.
 
 Events: `household_pill_watch_dose_given`, `_dose_undone`, `_dose_skipped`,
 `_dose_snoozed`, `_dose_logged`, `_supply_refill`, and `household_pill_watch_alert`
-for every reminder decision.
+for every reminder decision. `_dose_given` carries `auto: true` when the dose
+marked itself.
 
 ## Development
 

@@ -13,6 +13,7 @@ import {
   amountsFromForm,
   amountsToForm,
   doseFormToPayload,
+  selfMarking,
   doseMedications,
   doseStatus,
   doseToForm,
@@ -923,7 +924,9 @@ export class HouseholdPillWatchPanel extends LitElement {
         <span class="chip ${status.key}">${this.chipLabel(status, s)}</span>
         <span class="name">${meds}${inside ? html`<span class="meta">${inside}</span>` : nothing}
           ${status.key === "given" && left.length
-            ? html`<span class="meta">Not ${word}: ${aToZ(left).join(", ")}</span>` : nothing}</span>
+            ? html`<span class="meta">Not ${word}: ${aToZ(left).join(", ")}</span>` : nothing}
+          ${s.attributes.auto_mark && status.key === "upcoming"
+            ? html`<span class="meta" data-auto>Marks itself at ${time}, no reminder</span>` : nothing}</span>
       </div>
       ${actions}
     </div>`;
@@ -1064,7 +1067,9 @@ export class HouseholdPillWatchPanel extends LitElement {
         ]) } },
       },
       ...typeFields(this.form.schedule_type).map((k) => all[k]),
-      ...(this.form.schedule_type === "relative" ? [] : [{ name: "ask_units", selector: { boolean: {} } }]),
+      ...(this.form.schedule_type === "relative" || this.form.auto_mark
+        ? [] : [{ name: "ask_units", selector: { boolean: {} } }]),
+      ...(selfMarking(this.form.schedule_type) ? [{ name: "auto_mark", selector: { boolean: {} } }] : []),
     ];
   }
 
@@ -1152,6 +1157,8 @@ export class HouseholdPillWatchPanel extends LitElement {
                 <span class="name">${dose.meds}
                   ${inside ? html`<span class="meta">${inside}</span>` : nothing}
                   <span class="meta">${scheduleText(dose)}${dose.end_date ? ` until ${dose.end_date}` : ""}</span>
+                  ${dose.auto_mark && selfMarking(dose.schedule_type)
+                    ? html`<span class="meta" data-auto>Marks itself, no reminder</span>` : nothing}
                   ${this.nextDue(dose, time)}</span>
               </div>
               ${open

@@ -331,6 +331,33 @@ describe("Pill Watch panel: as-needed medications", () => {
     expect(saved.medication).not.to.have.property("as_needed_amount");
   });
 
+  it("offers \"marks itself\" on a dose with its own time, says so on its rows, and stops asking the amount", async () => {
+    const states = sonaStates();
+    states["switch.sonia_9_00_pm_night_pill"] = {
+      entity_id: "switch.sonia_9_00_pm_night_pill", state: "off",
+      attributes: { medications: "Night pill", scheduled_today: true, auto_mark: true,
+        scheduled_at: "2099-11-28T21:00:00-05:00", time_format: "12h" },
+    };
+    const detail = { ...DETAIL,
+      doses: [...DETAIL.doses,
+        { id: "night", time: "21:00", meds: "Night pill", schedule_type: "weekdays", days: ["mon"], auto_mark: true }],
+      entities: { ...DETAIL.entities, dose_switches: [SWITCH, "switch.sonia_9_00_pm_night_pill"] } };
+    const { el } = await one({}, states, undefined, detail);
+    const today = [...el.shadowRoot.querySelectorAll("[data-auto]")].map((n: any) => n.textContent.trim());
+    expect(today).to.deep.equal(["Marks itself at 9:00 PM, no reminder"]);
+    await goto(el, "schedule");
+    const rows = [...el.shadowRoot.querySelectorAll("[data-auto]")].map((n: any) => n.textContent.trim());
+    expect(rows).to.deep.equal(["Marks itself, no reminder"]);
+    const names = () => el.doseSchema().map((f: any) => f.name);
+    el.editDose(null);
+    expect(names()).to.include.members(["ask_units", "auto_mark"]);
+    el.form = { ...el.form, auto_mark: true };
+    expect(names()).to.include("auto_mark").and.not.include("ask_units");
+    el.form = { ...el.form, schedule_type: "relative" };
+    expect(names()).not.to.include("auto_mark");
+    el.editing = null;
+  });
+
   it("shows an as-needed medication as such, off the Schedule, and opens its settings", async () => {
     const detail = { ...DETAIL,
       doses: [...DETAIL.doses, { time: "00:00", meds: "Sumatriptan", schedule_type: "prn",

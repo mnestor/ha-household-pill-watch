@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.0
+
+- **A dose can mark itself.** New on a dose, in Schedule: "Mark it by itself at its time, with no reminder", off by default. It is for a dose that is never missed and only needs counting. At its time the dose is marked taken and taken off the supply, with the dose's own time as when it was taken. Nothing is sent for it: no reminder, no away notice, no "Missed". A time that passes while Home Assistant is down is caught up when it is back. A dose skipped beforehand is left alone, and Undo afterwards puts the pill back and stays undone for the day. Schedule and Today say "Marks itself" on such a dose. Pill Watch cannot know the dose was really taken, so nobody is told if it was not. Not offered for a dose timed from the last one or taken as needed, and "Ask for the amount each time" is off with it. A dose added after today's time starts tomorrow. Dose switches expose `auto_mark`, and the `household_pill_watch_dose_given` event carries `auto: true` when the dose marked itself.
+
 ## 0.16.0
 
 Security hardening, from an audit of the whole integration.

@@ -123,6 +123,10 @@ CONF_DOSE_UNITS = "dose_units"
 # med whose dose varies, e.g. adjusted from a reading). Adds a per-dose amount
 # number the mark honours. Off = always decrement the configured amount.
 CONF_ASK_UNITS = "ask_units"
+# Opt-in, for a dose that is never missed and only needs counting: at its time
+# it is marked given by itself (so its supply counts down) and nothing is sent
+# for it, before or after. Scheduled doses with a clock time of their own only.
+CONF_AUTO_MARK = "auto_mark"
 
 # Supply / refill tracking (per medication).
 CONF_SUPPLIES = "supplies"

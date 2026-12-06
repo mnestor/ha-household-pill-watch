@@ -19,6 +19,7 @@ export const LABELS: Record<string, string> = {
   anchor_date: "Start date",
   end_date: "End date",
   ask_units: "Ask for the amount each time",
+  auto_mark: "Mark it by itself at its time, with no reminder",
   supply_med: "Medication",
   supply_units: "On hand now",
   supply_per_dose: "Used per dose, when a dose or group doesn't say",
@@ -59,6 +60,7 @@ export const LABELS: Record<string, string> = {
 export const HELPERS: Record<string, string> = {
   name: "Like \"Morning pills\". A dose uses the group by this name, so it cannot be changed later.",
   ask_units: "For a dose whose amount varies. You enter the amount when you mark it.",
+  auto_mark: "For a dose that is never missed, to keep its count. At its time it is marked and taken off the supply. Nothing is sent, so nobody is told if it was not taken.",
   as_needed: "No reminders. It gets a \"Log a dose\" button on Today, for when one is taken.",
   supply_cost: "0 means don't track cost.",
   supply_refills: "Counts down by one each refill. 0 means don't track.",

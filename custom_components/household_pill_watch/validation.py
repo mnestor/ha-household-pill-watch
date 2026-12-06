@@ -18,6 +18,7 @@ from .const import (
     CONF_AMOUNTS,
     CONF_ANCHOR_DATE,
     CONF_ASK_UNITS,
+    CONF_AUTO_MARK,
     CONF_CYCLE_OFF,
     CONF_CYCLE_ON,
     CONF_DAYS,
@@ -165,6 +166,7 @@ DOSE_SCHEMA = vol.Schema(
         ),
         vol.Optional(CONF_DOSE_UNITS): vol.Any(None, number(0, MAX_AMOUNT)),
         vol.Optional(CONF_ASK_UNITS): _FLAG,
+        vol.Optional(CONF_AUTO_MARK): _FLAG,
         vol.Optional(CONF_DAYS): vol.Any(
             None, vol.All([vol.In(WEEKDAYS)], vol.Length(max=7))
         ),

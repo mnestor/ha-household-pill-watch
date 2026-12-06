@@ -26,6 +26,7 @@ from .const import (
     CONF_GROUP_NAME,
     CONF_ANCHOR_DATE,
     CONF_ASK_UNITS,
+    CONF_AUTO_MARK,
     CONF_CYCLE_OFF,
     CONF_CYCLE_ON,
     CONF_DAYS,
@@ -133,6 +134,14 @@ def dose_from_input(user_input: dict[str, Any], today: date) -> dict[str, Any]:
         anchor = user_input.get(CONF_ANCHOR_DATE)
         if anchor:
             dose[CONF_ANCHOR_DATE] = str(anchor)[:10]
+    if stype not in (SCHEDULE_PRN, SCHEDULE_RELATIVE) and user_input.get(
+        CONF_AUTO_MARK
+    ):
+        # Marks itself at its time, with no reminder. Nobody is there to say
+        # how much was taken, so it uses the stated amount. Not for a dose with
+        # no time (as needed) or one timed from when the last was really taken.
+        dose[CONF_AUTO_MARK] = True
+        dose[CONF_ASK_UNITS] = False
     if stype != SCHEDULE_PRN:
         end = user_input.get(CONF_END_DATE)
         if end:

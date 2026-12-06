@@ -371,6 +371,45 @@ async def test_dose_edit_keeps_amount_settings_the_form_did_not_send(
     assert me.options["doses"][0]["ask_units"] is False
 
 
+async def test_dose_marks_itself_setting_is_saved_kept_and_cleared(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    users, entries = await _household(hass)
+    me = entries["Sonia"]
+    sonia = await _client(hass, hass_ws_client, users["sonia"])
+    first = {"time": "21:00", "meds": "Night pill", "ask_units": True}
+    assert (
+        await sonia.call(
+            "dose/save", entry_id=me.entry_id, dose={**first, "auto_mark": True}
+        )
+    )["success"]
+    await hass.async_block_till_done()
+    dose = me.options["doses"][0]
+    assert dose["auto_mark"] is True
+    assert dose["ask_units"] is False  # nobody is there to be asked
+
+    async def edit(**change):
+        msg = await sonia.call(
+            "dose/save",
+            entry_id=me.entry_id,
+            index=0,
+            dose={"time": "21:30", "meds": "Night pill", **change},
+        )
+        assert msg["success"], msg
+        await hass.async_block_till_done()
+        return me.options["doses"][0]
+
+    assert (await edit())["auto_mark"] is True  # a form that leaves it out
+    assert "auto_mark" not in await edit(auto_mark=False)
+    await edit(auto_mark=True)
+    # Timed from when the last was really taken: it cannot mark itself.
+    assert "auto_mark" not in await edit(schedule_type="relative")
+    bad = await sonia.call(
+        "dose/save", entry_id=me.entry_id, index=0, dose={**first, "auto_mark": "yes"}
+    )
+    assert not bad["success"]
+
+
 async def test_supply_edit_keeps_cost_and_refills_the_form_did_not_send(
     hass: HomeAssistant, hass_ws_client
 ) -> None:
