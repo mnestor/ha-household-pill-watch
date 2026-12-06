@@ -31,7 +31,7 @@ from .clock_runtime import (
     get_clock,
 )
 from .edit_logic import dose_ident
-from .dose_logic import DoseSlot, deadline_at, is_missed
+from .dose_logic import DoseSlot, deadline_at, is_missed, should_auto_mark
 from .skip_next import SkipNextSwitch
 from .patient_clock import resolve_scheduled_at
 from .pet_runtime import entity_boarded
@@ -41,6 +41,7 @@ from .const import (
     device_info,
     CONF_ANCHOR_DATE,
     CONF_ASK_UNITS,
+    CONF_AUTO_MARK,
     CONF_CYCLE_OFF,
     CONF_CYCLE_ON,
     CONF_DAYS,
@@ -322,6 +323,14 @@ class MedicationDoseSwitch(SwitchEntity, RestoreEntity):
         self._ask_units = bool(dose.get(CONF_ASK_UNITS, False))
         # The amount used on today's mark (None = the configured amount).
         self._marked_units: float | None = None
+        # Opt-in: the dose marks itself given at its time and is never reminded
+        # (see _auto_mark_due). Only a dose with a clock time of its own.
+        self._auto_mark = bool(dose.get(CONF_AUTO_MARK)) and (
+            dose.get(CONF_SCHEDULE_TYPE) or SCHEDULE_WEEKDAYS
+        ) not in (SCHEDULE_PRN, SCHEDULE_RELATIVE)
+        # The medication day it last marked itself on, so it does so once a day
+        # and an Undo afterwards stands.
+        self._auto_marked_day: date | None = None
         # Days of the week this dose applies to (default: every day).
         self._days = dose.get(CONF_DAYS) or list(DEFAULT_DAYS)
         # Schedule type: weekdays (default) or every-N-days from an anchor date.
@@ -541,6 +550,32 @@ class MedicationDoseSwitch(SwitchEntity, RestoreEntity):
     def _refresh_schedule(self, *_args: Any) -> None:
         self.async_write_ha_state()
 
+    async def _auto_mark_due(self, *_args: Any) -> None:
+        """Mark this dose given by itself once its time has come (auto_mark).
+
+        Checked every minute rather than timed to the moment, so a dose whose
+        time passed while Home Assistant was down or the entry was reloading is
+        still marked, and counted, when it is back. The give-time recorded is
+        the scheduled moment, not when the check ran. A dose skipped ahead of
+        time, paused, or un-marked after it marked itself is left alone.
+        """
+        if not self._auto_mark:
+            return
+        now = entity_now(self)
+        today = med_day(now, self._reset_time)
+        when = self._scheduled_dt()
+        if not should_auto_mark(
+            when,
+            now,
+            handled=bool(self._attr_is_on or self._skipped_today),
+            paused=self._effective_paused(),
+            done_today=self._auto_marked_day == today,
+            created=self._created,
+        ):
+            return
+        self._auto_marked_day = today
+        await self.async_mark_given_at(given_at=when, auto=True)
+
     def _restore_scheduled(self, attrs: dict[str, Any]) -> None:
         """Restore a freeze across a restart, so a dose that was already due
         before the restart does not move if the zone changed meanwhile."""
@@ -629,6 +664,12 @@ class MedicationDoseSwitch(SwitchEntity, RestoreEntity):
             "snooze_until": self._snooze_until,
             "ask_units": self._ask_units,
             "marked_units": self._marked_units,
+            # Marks itself at its time and is never reminded; `auto_marked` is
+            # the medication day it last did (kept so it happens once a day).
+            "auto_mark": self._auto_mark,
+            "auto_marked": (
+                self._auto_marked_day.isoformat() if self._auto_marked_day else None
+            ),
             "notify_service": self._notify,
             "nag_minutes": self._nag_minutes,
             "nag_interval": self._nag_interval,
@@ -732,7 +773,19 @@ class MedicationDoseSwitch(SwitchEntity, RestoreEntity):
             self._paused = bool(last_state.attributes.get("paused"))
         if last_state is not None:
             self._restore_scheduled(dict(last_state.attributes))
+            try:
+                self._auto_marked_day = date.fromisoformat(
+                    str(last_state.attributes.get("auto_marked"))
+                )
+            except ValueError:
+                self._auto_marked_day = None
         self._track_patient_clock()
+        if self._auto_mark:
+            self.async_on_remove(
+                async_track_time_interval(
+                    self.hass, self._auto_mark_due, _SCHEDULE_REFRESH
+                )
+            )
         # Migration: a dose marked given under a pre-store version is not in the
         # store yet. Seed it now so it is crash-safe without waiting for a re-mark.
         if self._attr_is_on and self._attr_unique_id not in self._given_state:
@@ -775,6 +828,7 @@ class MedicationDoseSwitch(SwitchEntity, RestoreEntity):
         given_at: datetime | None = None,
         skipped: Any = None,
         units: float | None = None,
+        auto: bool = False,
     ) -> None:
         """Mark this dose given, optionally at a specified time.
 
@@ -812,10 +866,10 @@ class MedicationDoseSwitch(SwitchEntity, RestoreEntity):
         await self._save_given()
         self.async_write_ha_state()
         if not was_on:
-            self._fire_dose_given_event()
+            self._fire_dose_given_event(auto)
 
     @callback
-    def _fire_dose_given_event(self) -> None:
+    def _fire_dose_given_event(self, auto: bool = False) -> None:
         """Announce a dose was marked given, for companion automations."""
         # Use the give-time (now for a plain tap, or the specified time) so the
         # early-dose warning and scheduled-today flag reflect when it was taken.
@@ -843,6 +897,8 @@ class MedicationDoseSwitch(SwitchEntity, RestoreEntity):
                 "minutes_early": minutes_early,
                 "skipped": self._skipped,
                 "units": self._marked_units,
+                # True when the dose marked itself (auto_mark), not a person.
+                "auto": auto,
             },
         )
 

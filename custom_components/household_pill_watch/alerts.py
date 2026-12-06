@@ -427,6 +427,14 @@ class PatientAlerts:
             if state is None or state.attributes.get("medications") is None:
                 continue
             attrs = state.attributes
+            prior = self._states.get(entity_id)
+            if attrs.get("auto_mark"):
+                # It marks itself at its time: no reminder, notice or "Missed",
+                # ever. One still on screen from before the setting comes down.
+                if prior is not None and prior.active:
+                    self._states[entity_id] = replace(prior, active=False)
+                    self._deliver(Kind.CLEAR, state, presence.in_zone)
+                continue
             # A dose timed from the previous one ("several a day") has no clock
             # time of its own: it is due at due_at, once the one before is taken.
             due = _parse(attrs.get("scheduled_at")) or _parse(attrs.get("due_at"))
@@ -440,7 +448,6 @@ class PatientAlerts:
                 handled=dose_handled(state.state, attrs.get("skipped_today")),
                 paused=bool(attrs.get("paused")),
             )
-            prior = self._states.get(entity_id)
             snoozed = _parse(attrs.get("snooze_until"))
             if snoozed is not None and now < snoozed and not dose.handled:
                 # "Remind me later": quiet until then, and off the screen.

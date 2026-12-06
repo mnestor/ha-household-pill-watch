@@ -180,3 +180,30 @@ def test_without_medication_edits_or_drops_each_dose(el):
     ]
     assert replaced == [doses[0], doses[1]]
     assert without_medication(doses, "Aspirin") == (doses, [])
+
+
+def test_auto_mark_is_kept_for_a_dose_with_its_own_time_and_never_asks(el):
+    dose = el.dose_from_input(
+        {"time": "21:00", "meds": "Night pill", "auto_mark": True, "ask_units": True},
+        TODAY,
+    )
+    assert dose["auto_mark"] is True
+    assert dose["ask_units"] is False
+    plain = el.dose_from_input(
+        {"time": "21:00", "meds": "Night pill", "auto_mark": False}, TODAY
+    )
+    assert "auto_mark" not in plain
+
+
+@pytest.mark.parametrize("schedule_type", ["prn", "relative"])
+def test_auto_mark_is_dropped_where_a_dose_has_no_time_of_its_own(el, schedule_type):
+    dose = el.dose_from_input(
+        {
+            "time": "21:00",
+            "meds": "Night pill",
+            "schedule_type": schedule_type,
+            "auto_mark": True,
+        },
+        TODAY,
+    )
+    assert "auto_mark" not in dose

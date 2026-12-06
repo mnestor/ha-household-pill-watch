@@ -65,6 +65,16 @@ describe("form payloads", () => {
     expect(payload).to.deep.equal({ time: "09:00", meds: "B12", schedule_type: "interval", interval_days: 3, anchor_date: "2026-12-01" });
   });
 
+  it("sends \"marks itself\" only for a dose with a time of its own, and never asks the amount with it", () => {
+    const form = { time: "21:00", meds: "Night pill", days: ["mon"], ask_units: true, auto_mark: true };
+    expect(doseFormToPayload({ ...form, schedule_type: "weekdays" }))
+      .to.include({ auto_mark: true, ask_units: false });
+    expect(doseFormToPayload({ ...form, schedule_type: "weekdays", auto_mark: false }))
+      .to.include({ auto_mark: false, ask_units: true });
+    expect(doseFormToPayload({ ...form, schedule_type: "relative" })).to.not.have.property("auto_mark");
+    expect(doseFormToPayload({ ...form, schedule_type: "prn" })).to.not.have.property("auto_mark");
+  });
+
   it("builds a supply payload with numbers", () => {
     expect(supplyFormToPayload({ supply_med: "Vitamin D", supply_units: "60", supply_per_dose: "1", supply_threshold: "10", supply_refill_to: "60" }))
       .to.deep.equal({ supply_med: "Vitamin D", supply_units: 60, supply_per_dose: 1, supply_threshold: 10, supply_refill_to: 60, supply_unit: "", supply_refill_add: false });

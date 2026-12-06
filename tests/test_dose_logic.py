@@ -117,3 +117,40 @@ def test_skip_next_ignores_paused_doses():
 
 def test_skip_next_nothing_scheduled():
     assert dl.pick_skip_target([], ny(9), TODAY) is None
+
+
+# --- a dose that marks itself ---------------------------------------------------
+
+
+def _auto(now, **over):
+    args = {"handled": False, "paused": False, "done_today": False, **over}
+    return dl.should_auto_mark(ny(21), now, **args)
+
+
+def test_auto_mark_waits_for_its_time_then_marks():
+    assert _auto(ny(20, 59)) is False
+    assert _auto(ny(21)) is True
+    assert _auto(ny(23, 30)) is True  # Home Assistant was down at 21:00
+
+
+def test_auto_mark_leaves_a_handled_or_paused_dose_alone():
+    assert _auto(ny(21, 1), handled=True) is False  # taken early, or skipped
+    assert _auto(ny(21, 1), paused=True) is False
+
+
+def test_auto_mark_happens_once_a_day_so_an_undo_stands():
+    assert _auto(ny(21, 5), done_today=True) is False
+
+
+def test_auto_mark_not_on_a_day_the_dose_is_not_scheduled():
+    assert (
+        dl.should_auto_mark(
+            None, ny(21, 1), handled=False, paused=False, done_today=False
+        )
+        is False
+    )
+
+
+def test_auto_mark_of_a_dose_added_after_its_time_starts_tomorrow():
+    assert _auto(ny(22), created=ny(21, 30)) is False
+    assert _auto(ny(22), created=ny(9)) is True

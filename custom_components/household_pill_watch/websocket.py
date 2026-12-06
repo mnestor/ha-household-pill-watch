@@ -23,6 +23,7 @@ from .access import can_manage, manageable_entry_ids
 from .const import (
     CONF_AMOUNTS,
     CONF_ASK_UNITS,
+    CONF_AUTO_MARK,
     CONF_DOSE_CREATED,
     CONF_DOSE_ID,
     CONF_DOSE_UNITS,
@@ -47,6 +48,7 @@ from .const import (
     DEFAULT_NAG_INTERVAL,
     DEFAULT_NAG_MINUTES,
     DOMAIN,
+    SCHEDULE_PRN,
     SCHEDULE_RELATIVE,
     split_medications,
 )
@@ -382,6 +384,10 @@ def ws_dose_save(hass, connection, msg) -> None:
         keep_unsent(dose, raw, old, (CONF_DOSE_UNITS, CONF_ASK_UNITS, CONF_AMOUNTS))
         if dose.get(CONF_SCHEDULE_TYPE) == SCHEDULE_RELATIVE:
             dose[CONF_ASK_UNITS] = False  # a chain's legs share one amount
+        if dose.get(CONF_SCHEDULE_TYPE) not in (SCHEDULE_PRN, SCHEDULE_RELATIVE):
+            keep_unsent(dose, raw, old, (CONF_AUTO_MARK,))
+        if dose.get(CONF_AUTO_MARK):
+            dose[CONF_ASK_UNITS] = False  # nobody is asked: it marks itself
         doses[index] = dose
     _save(hass, entry, {**entry.options, CONF_DOSES: doses})
     connection.send_result(msg["id"], {"doses": doses})

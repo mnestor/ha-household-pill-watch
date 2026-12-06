@@ -69,6 +69,12 @@ export function typeFields(scheduleType: string | undefined): string[] {
   return TYPE_FIELDS[scheduleType || "weekdays"] || TYPE_FIELDS.weekdays;
 }
 
+/** Can a dose of this schedule type mark itself at its time? Not one with no
+ * time (as needed), nor one timed from when the last was really taken. */
+export function selfMarking(scheduleType: string | undefined): boolean {
+  return scheduleType !== "prn" && scheduleType !== "relative";
+}
+
 /** The dose editor's form data -> the dose/save payload. */
 export function doseFormToPayload(form: any): any {
   const type = form.schedule_type || "weekdays";
@@ -92,6 +98,12 @@ export function doseFormToPayload(form: any): any {
     out.dose_units = Number(form.dose_units);
   }
   if (form.ask_units !== undefined) out.ask_units = Boolean(form.ask_units);
+  // A dose that marks itself: only one with a clock time of its own, and
+  // nobody is there to be asked the amount.
+  if (selfMarking(type) && form.auto_mark !== undefined) {
+    out.auto_mark = Boolean(form.auto_mark);
+    if (out.auto_mark) out.ask_units = false;
+  }
   const amounts = amountsFromForm(form, splitMedications(out.meds));
   if (amounts) out.amounts = amounts;
   return out;

@@ -1,4 +1,5 @@
-"""Pure fork logic: dose deadline / missed, and which dose "skip next" means.
+"""Pure fork logic: dose deadline / missed, when a dose marks itself, and which
+dose "skip next" means.
 
 No Home Assistant imports, so it is unit tested on its own (tests/test_dose_logic.py).
 """
@@ -31,6 +32,31 @@ def is_missed(
     if deadline is None or handled or paused:
         return False
     return now >= deadline
+
+
+def should_auto_mark(
+    scheduled_at: datetime | None,
+    now: datetime,
+    *,
+    handled: bool,
+    paused: bool,
+    done_today: bool,
+    created: datetime | None = None,
+) -> bool:
+    """Whether a dose that marks itself should be marked given now.
+
+    Once its moment has come, on a day it is scheduled (``scheduled_at`` is
+    None otherwise), unless it is already given or skipped, or paused. Once a
+    day: ``done_today`` says it already marked itself, so an Undo stands
+    instead of being marked again a minute later. A dose added after today's
+    moment starts tomorrow, so adding one does not take a dose off the count
+    that was just entered.
+    """
+    if scheduled_at is None or handled or paused or done_today:
+        return False
+    if created is not None and created > scheduled_at:
+        return False
+    return now >= scheduled_at
 
 
 @dataclass(frozen=True)
