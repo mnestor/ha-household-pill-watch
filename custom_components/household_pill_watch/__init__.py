@@ -21,7 +21,12 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
-from .alerts import DATA_ALERTS, PatientAlerts, DATA_MEMORY
+from .alerts import (
+    DATA_ALERTS,
+    DATA_MEMORY,
+    PatientAlerts,
+    async_remove_trip_zones,
+)
 from .edit_logic import ensure_dose_ids, known_medications
 from .entity_cleanup import remove_unprovided_entities
 from .panel import async_register_panel, async_remove_panel_if_unused
@@ -177,8 +182,10 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
     await _given_store(hass, entry.entry_id).async_remove()
     await _clock_store(hass, entry.entry_id).async_remove()
-    await Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.places").async_remove()
-    hass.data.get(DATA_MEMORY, {}).pop(entry.entry_id, None)
+    places_store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.places")
+    saved = hass.data.get(DATA_MEMORY, {}).pop(entry.entry_id, None)
+    await async_remove_trip_zones(hass, saved or await places_store.async_load() or {})
+    await places_store.async_remove()
     async_remove_panel_if_unused(hass)
     registry = ir.async_get(hass)
     prefix = f"supply_no_dose_{entry.entry_id}_"

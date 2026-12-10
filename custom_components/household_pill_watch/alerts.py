@@ -14,6 +14,7 @@ person is always treated as being in an alert zone (they are always nagged).
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections import deque
 from dataclasses import replace
@@ -126,6 +127,35 @@ def _state_from(saved: dict[str, Any]) -> DoseAlertState | None:
     )
 
 
+def zone_collection(hass: HomeAssistant) -> Any:
+    """The zone integration's storage collection (the Zones settings page).
+    Current Home Assistant wraps it in ZoneData; older releases stored it bare."""
+    data = hass.data.get("zone")
+    return getattr(data, "storage_collection", data)
+
+
+def place_key(place: dict[str, Any]) -> str:
+    return f"{place.get('added')}|{place['latitude']}|{place['longitude']}"
+
+
+async def _delete_zone(collection: Any, zone_id: str) -> None:
+    if zone_id not in collection.data:
+        return
+    try:
+        await collection.async_delete_item(zone_id)
+    except Exception:  # noqa: BLE001
+        _LOGGER.warning("Could not remove trip-spot zone %s", zone_id, exc_info=True)
+
+
+async def async_remove_trip_zones(hass: HomeAssistant, saved: dict[str, Any]) -> None:
+    """Take a removed patient's trip-spot zones off the map."""
+    collection = zone_collection(hass)
+    if collection is None:
+        return
+    for zone_id in (saved.get("zones") or {}).values():
+        await _delete_zone(collection, zone_id)
+
+
 class PatientAlerts:
     """Evaluates and delivers one patient's dose alerts."""
 
@@ -167,7 +197,10 @@ class PatientAlerts:
         self._was_in_zone = True
         self._arrived_at: datetime | None = None
         self._unsubs: list = []
-        self._zone_ids: list[str] = []
+        # place key -> id of the map zone made for it; saved, so a reload or
+        # restart neither orphans nor duplicates the zones.
+        self._zones: dict[str, str] = {}
+        self._zone_lock = asyncio.Lock()
 
     # --- lifecycle --------------------------------------------------------------
 
@@ -188,12 +221,13 @@ class PatientAlerts:
             for dose, saved in (data.get("states") or {}).items()
         }
         self._saved_states = dict(self._states)
-        if self.places:
-            await self._sync_zones()
+        self._zones = dict(data.get("zones") or {})
+        await self._sync_zones()
 
     def _save(self) -> None:
         data = {
             "places": self.places,
+            "zones": dict(self._zones),
             "recent": list(self.recent),
             "states": {
                 dose: _state_to(state)
@@ -208,45 +242,43 @@ class PatientAlerts:
     # --- map zones for trip spots ------------------------------------------------
 
     async def _sync_zones(self) -> None:
-        """Create or remove HA zones so trip spots appear on the map."""
-        collection = self.hass.data.get("zone")
+        """Make the map's zones match the trip spots: one zone per spot, and
+        none left over once a spot is forgotten or pruned."""
+        collection = zone_collection(self.hass)
         if collection is None:
             return
-        for zone_id in list(self._zone_ids):
-            try:
-                await collection.async_delete_item(zone_id)
-            except Exception:  # noqa: BLE001
-                _LOGGER.debug("Could not remove trip-spot zone %s", zone_id)
-        self._zone_ids.clear()
-        for place in self.places:
-            try:
-                item = await collection.async_create_item(
-                    {
-                        "name": f"{place['name']} ({self.patient})",
-                        "latitude": place["latitude"],
-                        "longitude": place["longitude"],
-                        "radius": place.get("radius", DEFAULT_PLACE_RADIUS_M),
-                        "passive": False,
-                        "icon": "mdi:map-marker-radius",
-                    }
-                )
-                self._zone_ids.append(item.id)
-            except Exception:  # noqa: BLE001
-                _LOGGER.warning(
-                    "Could not create trip-spot zone for %s", place.get("name")
-                )
-
-    async def _remove_zones(self) -> None:
-        """Remove all trip-spot zones this instance created."""
-        collection = self.hass.data.get("zone")
-        if collection is None:
-            return
-        for zone_id in list(self._zone_ids):
-            try:
-                await collection.async_delete_item(zone_id)
-            except Exception:  # noqa: BLE001
-                _LOGGER.debug("Could not remove trip-spot zone %s", zone_id)
-        self._zone_ids.clear()
+        async with self._zone_lock:
+            wanted = {place_key(p): p for p in self.places}
+            before = dict(self._zones)
+            for key, zone_id in list(self._zones.items()):
+                if key in wanted and zone_id in collection.data:
+                    continue
+                await _delete_zone(collection, zone_id)
+                del self._zones[key]
+            for key, place in wanted.items():
+                if key in self._zones:
+                    continue
+                try:
+                    item = await collection.async_create_item(
+                        {
+                            "name": f"{place['name']} ({self.patient})",
+                            "latitude": place["latitude"],
+                            "longitude": place["longitude"],
+                            "radius": place.get("radius", DEFAULT_PLACE_RADIUS_M),
+                            "passive": False,
+                            "icon": "mdi:map-marker-radius",
+                        }
+                    )
+                except Exception:  # noqa: BLE001
+                    _LOGGER.warning(
+                        "Could not create trip-spot zone for %s",
+                        place.get("name"),
+                        exc_info=True,
+                    )
+                    continue
+                self._zones[key] = item["id"]
+            if self._zones != before:
+                self._save()
 
     @callback
     def start(self) -> None:
@@ -293,7 +325,6 @@ class PatientAlerts:
     def stop(self) -> None:
         while self._unsubs:
             self._unsubs.pop()()
-        self.hass.async_create_task(self._remove_zones())
 
     # --- presence -----------------------------------------------------------------
 
