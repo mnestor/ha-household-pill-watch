@@ -232,7 +232,9 @@ class PatientAlerts:
                 )
                 self._zone_ids.append(item.id)
             except Exception:  # noqa: BLE001
-                _LOGGER.warning("Could not create trip-spot zone for %s", place.get("name"))
+                _LOGGER.warning(
+                    "Could not create trip-spot zone for %s", place.get("name")
+                )
 
     async def _remove_zones(self) -> None:
         """Remove all trip-spot zones this instance created."""
