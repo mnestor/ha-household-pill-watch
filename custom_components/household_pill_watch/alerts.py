@@ -417,6 +417,8 @@ class PatientAlerts:
         if pruned != self.places:
             self.places = pruned
             self._save()
+            if self.sensor is not None and self.sensor.hass is not None:
+                self.sensor.async_write_ha_state()
         presence = Presence(
             in_zone=self.in_zone(),
             arrived_at=self._arrived_at,
