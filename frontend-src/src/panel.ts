@@ -1005,6 +1005,9 @@ export class HouseholdPillWatchPanel extends LitElement {
               <button data-action="remind-here" ?disabled=${this.busy}
                 @click=${() => this.remindHere()}>Remind me here</button></div>`
           : nothing}
+        ${(a.places || []).length ? html`<div class="meta" style="margin-top: 8px">
+          Reminding at ${(a.places as any[]).map((p: any) => p.name).join(", ")}.
+          <a href="#" @click=${(ev: Event) => { ev.preventDefault(); this.leave(() => { this.tab = "alerts"; }); }}>Manage</a></div>` : nothing}
       </div>
       <div class="card">
         <h3>Recent reminders</h3>

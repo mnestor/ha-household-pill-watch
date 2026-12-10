@@ -14,6 +14,7 @@ person is always treated as being in an alert zone (they are always nagged).
 
 from __future__ import annotations
 
+import logging
 from collections import deque
 from dataclasses import replace
 from datetime import datetime, timedelta
@@ -83,6 +84,8 @@ from .const import (
     WRIST_ASSISTANT,
 )
 from .pet_runtime import caretaker_phone, get_whereabouts, notify_service_for_device
+
+_LOGGER = logging.getLogger(__name__)
 
 DATA_ALERTS = f"{DOMAIN}_alerts"
 EVENT_ALERT = f"{DOMAIN}_alert"
@@ -164,6 +167,7 @@ class PatientAlerts:
         self._was_in_zone = True
         self._arrived_at: datetime | None = None
         self._unsubs: list = []
+        self._zone_ids: list[str] = []
 
     # --- lifecycle --------------------------------------------------------------
 
@@ -184,6 +188,8 @@ class PatientAlerts:
             for dose, saved in (data.get("states") or {}).items()
         }
         self._saved_states = dict(self._states)
+        if self.places:
+            await self._sync_zones()
 
     def _save(self) -> None:
         data = {
@@ -198,6 +204,49 @@ class PatientAlerts:
         self._saved_states = dict(self._states)
         self.hass.data.setdefault(DATA_MEMORY, {})[self.entry.entry_id] = data
         self.hass.async_create_task(self._store.async_save(data))
+
+    # --- map zones for trip spots ------------------------------------------------
+
+    async def _sync_zones(self) -> None:
+        """Create or remove HA zones so trip spots appear on the map."""
+        collection = self.hass.data.get("zone")
+        if collection is None:
+            return
+        for zone_id in list(self._zone_ids):
+            try:
+                await collection.async_delete_item(zone_id)
+            except Exception:  # noqa: BLE001
+                _LOGGER.debug("Could not remove trip-spot zone %s", zone_id)
+        self._zone_ids.clear()
+        for place in self.places:
+            try:
+                item = await collection.async_create_item(
+                    {
+                        "name": f"{place['name']} ({self.patient})",
+                        "latitude": place["latitude"],
+                        "longitude": place["longitude"],
+                        "radius": place.get("radius", DEFAULT_PLACE_RADIUS_M),
+                        "passive": False,
+                        "icon": "mdi:map-marker-radius",
+                    }
+                )
+                self._zone_ids.append(item.id)
+            except Exception:  # noqa: BLE001
+                _LOGGER.warning(
+                    "Could not create trip-spot zone for %s", place.get("name")
+                )
+
+    async def _remove_zones(self) -> None:
+        """Remove all trip-spot zones this instance created."""
+        collection = self.hass.data.get("zone")
+        if collection is None:
+            return
+        for zone_id in list(self._zone_ids):
+            try:
+                await collection.async_delete_item(zone_id)
+            except Exception:  # noqa: BLE001
+                _LOGGER.debug("Could not remove trip-spot zone %s", zone_id)
+        self._zone_ids.clear()
 
     @callback
     def start(self) -> None:
@@ -244,6 +293,7 @@ class PatientAlerts:
     def stop(self) -> None:
         while self._unsubs:
             self._unsubs.pop()()
+        self.hass.async_create_task(self._remove_zones())
 
     # --- presence -----------------------------------------------------------------
 
@@ -417,6 +467,9 @@ class PatientAlerts:
         if pruned != self.places:
             self.places = pruned
             self._save()
+            if self.sensor is not None and self.sensor.hass is not None:
+                self.sensor.async_write_ha_state()
+            self.hass.async_create_task(self._sync_zones())
         presence = Presence(
             in_zone=self.in_zone(),
             arrived_at=self._arrived_at,
@@ -795,6 +848,7 @@ class PatientAlerts:
         self._on_person_change()
         if self.sensor is not None and self.sensor.hass is not None:
             self.sensor.async_write_ha_state()
+        self.hass.async_create_task(self._sync_zones())
 
 
 class PatientAlertsSensor(SensorEntity):
