@@ -1,6 +1,7 @@
 """Step 4 travel mode in a real HA: travel prompt, Remind me here, saved places."""
 
 from homeassistant.core import HomeAssistant
+from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -188,6 +189,66 @@ async def test_place_add_and_remove_over_websocket(
     attrs = hass.states.get("sensor.mike_alerts").attributes
     assert attrs["places"] == []
     assert attrs["in_zone"] is False
+
+
+def _trip_zones(hass: HomeAssistant) -> list:
+    return [s for s in hass.states.async_all("zone") if "Trip spot" in s.name]
+
+
+async def _add_place(hass: HomeAssistant, ws, entry, msg_id: int) -> None:
+    await ws.send_json(
+        {"id": msg_id, "type": f"{DOMAIN}/place/add", "entry_id": entry.entry_id}
+    )
+    msg = await ws.receive_json()
+    assert msg["success"], msg
+    await hass.async_block_till_done()
+
+
+async def test_trip_spot_is_a_zone_on_the_map(
+    hass: HomeAssistant, freezer, hass_ws_client
+) -> None:
+    assert await async_setup_component(hass, "zone", {})
+    ws = await hass_ws_client(hass)
+    entry = await _setup(hass, freezer)
+    _where(hass, SANTA_FE, [])
+    await hass.async_block_till_done()
+    await _add_place(hass, ws, entry, 1)
+    zones = _trip_zones(hass)
+    assert [z.name for z in zones] == ["Trip spot 1 (Mike)"]
+    assert zones[0].attributes["latitude"] == SANTA_FE[0]
+    assert zones[0].attributes["passive"] is False
+
+    # Every save in the panel reloads the entry: the zone stays, once.
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert [z.entity_id for z in _trip_zones(hass)] == [zones[0].entity_id]
+
+    await ws.send_json(
+        {
+            "id": 2,
+            "type": f"{DOMAIN}/place/remove",
+            "entry_id": entry.entry_id,
+            "index": 0,
+        }
+    )
+    assert (await ws.receive_json())["success"]
+    await hass.async_block_till_done()
+    assert _trip_zones(hass) == []
+
+
+async def test_removing_the_person_takes_their_zones_off_the_map(
+    hass: HomeAssistant, freezer, hass_ws_client
+) -> None:
+    assert await async_setup_component(hass, "zone", {})
+    ws = await hass_ws_client(hass)
+    entry = await _setup(hass, freezer)
+    _where(hass, SANTA_FE, [])
+    await hass.async_block_till_done()
+    await _add_place(hass, ws, entry, 1)
+    assert len(_trip_zones(hass)) == 1
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert _trip_zones(hass) == []
 
 
 async def test_remind_me_here_without_a_location_tells_the_phone(
